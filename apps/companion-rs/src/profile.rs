@@ -61,21 +61,44 @@ impl Profile {
             .is_some_and(|a| a.iter().any(|c| c.as_data() == Some(der)))
     }
 
-    /// The latest notAfter of the profile's certificates whose common name is `name`. None when it has none.
-    fn certificate_named(&self, name: &str) -> Option<std::time::SystemTime> {
+    /// The latest notAfter of the profile's certificates that are `signer`'s: the one with its hash, or those
+    /// with its common name. None when it has none (or `signer` is Unknown).
+    fn certificate_for(&self, signer: &Signer) -> Option<std::time::SystemTime> {
+        use sha2::Digest;
         use x509_cert::der::{Decode, oid::ObjectIdentifier};
         const CN: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.4.3");
         let certs = self.plist.get("DeveloperCertificates")?.as_array()?;
         certs
             .iter()
-            .filter_map(|c| x509_cert::Certificate::from_der(c.as_data()?).ok())
-            .filter(|x| {
+            .filter_map(Value::as_data)
+            .filter(|der| match signer {
+                Signer::Exact(sum) => sha2::Sha256::digest(der).as_slice() == sum,
+                _ => true,
+            })
+            .filter_map(|der| x509_cert::Certificate::from_der(der).ok())
+            .filter(|x| match signer {
                 // UTF8String or PrintableString: either way the value's bytes are the name.
-                x.tbs_certificate.subject.0.iter().flat_map(|rdn| rdn.0.iter()).any(|a| a.oid == CN && a.value.value() == name.as_bytes())
+                Signer::Named(name) => {
+                    x.tbs_certificate.subject.0.iter().flat_map(|rdn| rdn.0.iter()).any(|a| a.oid == CN && a.value.value() == name.as_bytes())
+                }
+                Signer::Exact(_) => true,
+                Signer::Unknown => false,
             })
             .map(|x| x.tbs_certificate.validity.not_after.to_system_time())
             .max()
     }
+}
+
+/// What the host knows of the certificate the installed app is signed with.
+#[derive(Clone, Copy, Debug)]
+pub enum Signer<'a> {
+    /// Nothing: installation_proxy gave no SignerIdentity and the launcher left no record.
+    Unknown,
+    /// Its common name (installation_proxy's SignerIdentity), which a person's certificates often share.
+    Named(&'a str),
+    /// Its DER's SHA-256, from the launcher's own record (Library/spsigner.json, apps/client/spapple.m's
+    /// sp_signer_record), read from the app's code signature: exactly the one.
+    Exact([u8; 32]),
 }
 
 /// What the device's profiles say about the installed app's signing (signing_expiry).
@@ -84,7 +107,7 @@ pub enum Signing {
     /// No profile for its App ID lists this device.
     #[default]
     NoProfile,
-    /// Some do, but none lists a certificate named as its signer: the profile it was installed with, which
+    /// Some do, but none lists the signer's certificate (or one with its name): the profile it was installed with, which
     /// lists that certificate, is gone, so it has lapsed (or the app's helper's has, and no game loads).
     NoneForSigner,
     /// It opens until then.
@@ -95,21 +118,24 @@ pub enum Signing {
 /// iOS opens it on any installed profile for its App ID, not only the one it embeds (docs/internals/loading.md),
 /// so a newer one the Mac companion or Xcode installed keeps it opening. But only one that lists the device
 /// and the certificate the app is signed with, and only while that certificate lasts. The host can't read the
-/// app's bundle, so the certificate is known by its name alone (installation_proxy's SignerIdentity, `signer`):
-/// a profile counts with the latest of its certificates of that name. A person's certificates share one, so
-/// this can come out late, never early (docs/internals/host-tool.md). Then the earlier of the app's (`app_id`)
-/// and its helper's (<app_id>.helper), since without the helper no game loads, as the launcher's
-/// sp_profile_expiry takes it; the app's alone when the helper has none for this device.
-pub fn signing_expiry(profiles: &[Vec<u8>], app_id: &str, signer: Option<&str>, udid: &str) -> Signing {
+/// app's bundle, so the certificate is the launcher's record of it (`Signer::Exact`), or, from an older
+/// launcher, known by its name alone (`Signer::Named`): then a profile counts with the latest of its
+/// certificates of that name, and since a person's certificates share one, this can come out late, never
+/// early (docs/internals/host-tool.md). Then the earlier of the app's (`app_id`) and its helper's
+/// (<app_id>.helper), since without the helper no game loads, as the launcher's sp_profile_expiry takes it; the
+/// app's alone when the helper has none for this device.
+pub fn signing_expiry(profiles: &[Vec<u8>], app_id: &str, signer: Signer, udid: &str) -> Signing {
     let parsed: Vec<Profile> = profiles.iter().filter_map(|b| Profile::parse(b).ok()).collect();
     // None: no dated profile for `id` lists the device; Some(None): none of those is for the signer.
     let last = |id: &str| {
         let mine: Vec<_> = parsed.iter().filter(|p| p.application_identifier() == Some(id) && p.lists_device(udid)).collect();
         let dates = mine.iter().filter_map(|p| {
             let until = p.expires()?;
-            // No SignerIdentity (installation_proxy left it out): the profile's own date.
-            let Some(signer) = signer else { return Some(until) };
-            Some(until.min(p.certificate_named(signer)?))
+            // No signer to go by: the profile's own date.
+            if let Signer::Unknown = signer {
+                return Some(until);
+            }
+            Some(until.min(p.certificate_for(&signer)?))
         });
         (!mine.is_empty()).then(|| dates.max())
     };
@@ -240,21 +266,21 @@ mod tests {
         let with = |extra: Vec<Vec<u8>>| [others.clone(), extra].concat();
 
         let device = with(vec![installed(app, (2027, 10, 28), "U1", &[&mine]), installed(helper, (2027, 11, 8), "U1", &[&mine])]);
-        assert_eq!(at(&device, Some(ME)), day(2027, 10, 28));
+        assert_eq!(at(&device, Signer::Named(ME)), day(2027, 10, 28));
         // Without a signer to go by, any profile for the app on this device counts (the helper's still caps it).
-        assert_eq!(at(&device, None), day(2027, 11, 8));
+        assert_eq!(at(&device, Signer::Unknown), day(2027, 11, 8));
         // No helper profile for this device: the app's alone.
-        assert_eq!(at(&with(vec![installed(app, (2027, 10, 28), "U1", &[&mine])]), Some(ME)), day(2027, 10, 28));
+        assert_eq!(at(&with(vec![installed(app, (2027, 10, 28), "U1", &[&mine])]), Signer::Named(ME)), day(2027, 10, 28));
         // A helper's that runs out first is when games stop loading.
         let device = with(vec![installed(app, (2027, 10, 28), "U1", &[&mine]), installed(helper, (2027, 10, 22), "U1", &[&mine])]);
-        assert_eq!(at(&device, Some(ME)), day(2027, 10, 22));
+        assert_eq!(at(&device, Signer::Named(ME)), day(2027, 10, 22));
 
         // Profiles for the app on this device, but none for its signer: lapsed, not "no profile".
-        assert_eq!(at(&device, Some("Apple Development: Nobody (000000)")), Signing::NoneForSigner);
+        assert_eq!(at(&device, Signer::Named("Apple Development: Nobody (000000)")), Signing::NoneForSigner);
         let device = with(vec![installed(app, (2027, 10, 28), "U1", &[&mine]), installed(helper, (2027, 11, 8), "U1", &[&other])]);
-        assert_eq!(at(&device, Some(ME)), Signing::NoneForSigner, "the helper's for another certificate doesn't count");
-        assert_eq!(signing_expiry(&device, "T.T.other", Some(ME), "U1"), Signing::NoProfile);
-        assert_eq!(signing_expiry(&device, app, Some(ME), "U3"), Signing::NoProfile);
+        assert_eq!(at(&device, Signer::Named(ME)), Signing::NoneForSigner, "the helper's for another certificate doesn't count");
+        assert_eq!(signing_expiry(&device, "T.T.other", Signer::Named(ME), "U1"), Signing::NoProfile);
+        assert_eq!(signing_expiry(&device, app, Signer::Named(ME), "U3"), Signing::NoProfile);
     }
 
     #[test]
@@ -264,9 +290,29 @@ mod tests {
         let app = "T.T.slashplayed";
         // One profile with only the certificate that lapses first: it lasts as long as that certificate.
         let device = vec![installed(app, (2027, 10, 28), "U1", &[&old])];
-        assert_eq!(signing_expiry(&device, app, Some(ME), "U1"), day(2027, 6, 14));
+        assert_eq!(signing_expiry(&device, app, Signer::Named(ME), "U1"), day(2027, 6, 14));
         // One that also lists a later certificate of the same name: that one may be the app's, so it counts.
         let device = vec![installed(app, (2027, 11, 12), "U1", &[&old, &new])];
-        assert_eq!(signing_expiry(&device, app, Some(ME), "U1"), day(2027, 11, 3));
+        assert_eq!(signing_expiry(&device, app, Signer::Named(ME), "U1"), day(2027, 11, 3));
+    }
+
+    #[test]
+    fn the_launchers_record_picks_the_certificate_out() {
+        use sha2::Digest;
+        const ME: &str = "Apple Development: Pat Doe (ABC123)";
+        let (old, new) = (cert(ME, (2027, 6, 14)), cert(ME, (2027, 11, 3)));
+        let app = "T.T.slashplayed";
+        let exact = |der: &[u8]| Signer::Exact(sha2::Sha256::digest(der).into());
+        // Both certificates on one profile, and the same name: by name the later one counts; the record says
+        // the app is signed with the earlier, and that's when it stops.
+        let device = vec![installed(app, (2027, 10, 28), "U1", &[&new, &old])];
+        assert_eq!(signing_expiry(&device, app, Signer::Named(ME), "U1"), day(2027, 10, 28));
+        assert_eq!(signing_expiry(&device, app, exact(&old), "U1"), day(2027, 6, 14));
+        assert_eq!(signing_expiry(&device, app, exact(&new), "U1"), day(2027, 10, 28));
+        // A later profile without the app's own certificate doesn't keep it open, whatever its names.
+        let device = vec![installed(app, (2027, 10, 28), "U1", &[&old]), installed(app, (2027, 12, 1), "U1", &[&new])];
+        assert_eq!(signing_expiry(&device, app, exact(&old), "U1"), day(2027, 6, 14));
+        let device = vec![installed(app, (2027, 12, 1), "U1", &[&new])];
+        assert_eq!(signing_expiry(&device, app, exact(&old), "U1"), Signing::NoneForSigner);
     }
 }

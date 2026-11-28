@@ -255,8 +255,8 @@ pub async fn installed(d: &Device) -> Result<Vec<String>, Report> {
     Ok(ids)
 }
 
-/// When the installed app `bundle_id` stops opening (profile::signing_expiry): its App ID and signer from
-/// installation_proxy, and every installed profile from misagent, those the companion installed and those the
+/// When the installed app `bundle_id` stops opening (profile::signing_expiry): its App ID and signer's name from
+/// installation_proxy, its exact signer from the launcher's record when that's about this install, and every installed profile from misagent, those the companion installed and those the
 /// app renewed itself (apps/client/spapple.m). Only each profile's
 /// plist is read, for its entitlement, devices, certificates, and date; nothing of it is kept or logged.
 pub async fn profile_expiry(d: &Device, bundle_id: &str) -> Result<crate::profile::Signing, Report> {
@@ -271,11 +271,42 @@ pub async fn profile_expiry(d: &Device, bundle_id: &str) -> Result<crate::profil
         .and_then(|e| e.get("application-identifier"))
         .and_then(|a| a.as_string())
         .ok_or_else(|| report!("installation_proxy gives {bundle_id} no application-identifier"))?;
-    let signer = info.get("SignerIdentity").and_then(|s| s.as_string());
+    let named = info.get("SignerIdentity").and_then(|s| s.as_string());
+    let path = info.get("Path").and_then(|s| s.as_string());
+    let signer = match (signer_record(d, bundle_id, path).await, named) {
+        (Some(sum), _) => crate::profile::Signer::Exact(sum),
+        (None, Some(name)) => crate::profile::Signer::Named(name),
+        (None, None) => crate::profile::Signer::Unknown,
+    };
     let fail = |e: IdeviceError| report!("couldn't list the provisioning profiles on {} ({e})", d.name);
     let mut mis = MisagentClient::connect(&d.provider()).await.map_err(fail)?;
     let all = mis.copy_all().await.map_err(fail)?;
     Ok(crate::profile::signing_expiry(&all, app_id, signer, &d.usb.udid))
+}
+
+/// The SHA-256 of the certificate the installed app is signed with, from the launcher's record of its own
+/// code signature (Library/spsigner.json, apps/client/spapple.m's sp_signer_record). None when there's none (an
+/// older launcher, or one that couldn't tell), or it's about another install: its bundle path isn't
+/// installation_proxy's `path`, which iOS makes new whenever an install changes the bundle (two builds on the
+/// iPhone, iOS 27.2.1; the same bundle again kept it), so a re-sign since the app last opened doesn't leave
+/// the old certificate's word standing.
+async fn signer_record(d: &Device, bundle_id: &str, path: Option<&str>) -> Option<[u8; 32]> {
+    let mut afc = container(d, bundle_id).await.ok()?;
+    let record: serde_json::Value = serde_json::from_slice(&get(&mut afc, "Library/spsigner.json").await?).ok()?;
+    // The same folder, said as /private/var/... or /var/....
+    let bare = |p: &str| p.strip_prefix("/private").unwrap_or(p).trim_end_matches('/').to_string();
+    if bare(record.get("bundle")?.as_str()?) != bare(path?) {
+        return None;
+    }
+    let hex = record.get("sha256")?.as_str()?;
+    let mut sum = [0u8; 32];
+    if hex.len() != 64 {
+        return None;
+    }
+    for (i, b) in sum.iter_mut().enumerate() {
+        *b = u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok()?;
+    }
+    Some(sum)
 }
 
 /// The app's data container over AFC.

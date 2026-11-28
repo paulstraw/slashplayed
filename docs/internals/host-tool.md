@@ -83,8 +83,14 @@ found this (iPhone, 2026-11-28) had twelve profiles for the app and its helper, 
 the signing certificate. The latest ran to 2027-11-12 while the certificate ran out 2027-06-14. The
 name can't pick the certificate out: six of the eight on those profiles had the signer's exact name, so the
 check said 2027-10-28, the latest of them. Taking the earliest instead would say 2026-12-24, another of
-them, which the app isn't signed with, so the date errs late, never early. Only the app's own leaf
-certificate would make it exact, and the host can't read the app's bundle, where it is.
+them, which the app isn't signed with, so the date errs late, never early. So the launcher says which
+one it is: at every start it finds the embedded profile's certificate inside its own code signature and
+writes `Library/spsigner.json` (the certificate's SHA-256, its notAfter, and the app's bundle path;
+[device-app.md](device-app.md#keeping-the-app-signed)). When that file's bundle path is
+installation_proxy's `Path` for the app (iOS makes it new whenever an install changes the bundle, so a
+re-sign since the app last opened doesn't count), a profile counts only if it lists that exact certificate (`profile::Signer::Exact`), and
+the iPhone's check says 2027-06-14. Without it (an older launcher, or an install not opened since), it's
+the name, as above.
 
 **The signing key** stays between runs in the OS credential store, never a file: the macOS Keychain,
 Windows Credential Manager, or the Secret Service on Linux (`src/keystore.rs`). There's one item per
