@@ -338,19 +338,10 @@ final class Onboarding {
         for d in usable where d.reachable {
             if let has = await d.device.hasApp(Device.localDevVPN) { localDevVPN[d.id] = has }
         }
-        return Self.vpnStatus(found: usable.filter { localDevVPN[$0.id] == true }.map(\.device.name),
+        return .vpn(found: usable.filter { localDevVPN[$0.id] == true }.map(\.device.name),
                               without: usable.filter { localDevVPN[$0.id] != true }.map(\.device.name))
     }
 
-    /// The helper step's outcome from the devices LocalDevVPN was found on and the rest (not installed, or
-    /// not connected to ask): always .ok, since another loopback VPN works as well.
-    static func vpnStatus(found: [String], without: [String]) -> Status {
-        let has = found.isEmpty ? "" : "LocalDevVPN is installed on \(list(found)), and Slashplayed turns it on when a game starts."
-        let other = without.isEmpty ? "" : "\(list(without)) \(without.count == 1 ? "needs" : "need") a loopback VPN, one that "
-            + "sends 10.7.0.1 back to the device, on when a game starts. Had LocalDevVPN before? Redownload it from your "
-            + "App Store purchases. Any other loopback VPN works too: turn it on in its app when Slashplayed asks."
-        return .ok([has, other].filter { !$0.isEmpty }.joined(separator: " "))
-    }
 
     /// What the Mac has installed, if anything. Always passes: without an install every game still plays,
     /// streamed, and signs in on the device.

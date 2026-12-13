@@ -199,17 +199,17 @@ final class OnboardingTests: XCTestCase {
 
     /// The VPN step passes without LocalDevVPN (issue #171: Apple pulled it, and requiring it stopped new users
     /// at this step), and tells those devices what else works.
-    @MainActor func testVPNStepPassesWithoutLocalDevVPN() throws {
-        let without = Onboarding.vpnStatus(found: [], without: ["iPhone"])
+    func testVPNStepPassesWithoutLocalDevVPN() {
+        let without = SetupStatus.vpn(found: [], without: ["iPhone"])
         XCTAssertTrue(without.isOK)
-        guard case .ok(let text) = without else { return }
+        guard case .ok(let text) = without else { return XCTFail("\(without)") }
         XCTAssertTrue(text.hasPrefix("iPhone needs a loopback VPN"), text)
         XCTAssertTrue(text.contains("App Store purchases"), text)
-        let mixed = Onboarding.vpnStatus(found: ["iPad"], without: ["iPhone", "Vision Pro"])
+        let mixed = SetupStatus.vpn(found: ["iPad"], without: ["iPhone", "Vision Pro"])
         guard case .ok(let both) = mixed else { return XCTFail("\(mixed)") }
         XCTAssertTrue(both.hasPrefix("LocalDevVPN is installed on iPad,"), both)
         XCTAssertTrue(both.contains("iPhone and Vision Pro need a loopback VPN"), both)
-        XCTAssertEqual(Onboarding.vpnStatus(found: ["iPad"], without: []),
+        XCTAssertEqual(SetupStatus.vpn(found: ["iPad"], without: []),
                        .ok("LocalDevVPN is installed on iPad, and Slashplayed turns it on when a game starts."))
     }
 
