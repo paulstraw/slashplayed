@@ -403,10 +403,12 @@ enum ClientBuild {
         // Renewing: the old profile would be reused as long as Xcode has it cached, so it's forgotten first.
         if let old = profile(device), old.expires.timeIntervalSinceNow <= Signing.renewWithin {
             Signing.forgetCachedProfile(uuid: old.uuid, log: log)
-            // The helper's was made with it and runs out with it.
-            let helperProfile = app.appending(path: "PlugIns/\(ClientAssembly.helperName).appex/embedded.mobileprovision")
-            if let h = (try? Data(contentsOf: helperProfile)).flatMap(Signing.profileInfo) {
-                Signing.forgetCachedProfile(uuid: h.uuid, log: log)
+            // The helper's and the tunnel's were made with it and run out with it.
+            for name in [ClientAssembly.helperName, ClientAssembly.tunnelName] {
+                let extensionProfile = app.appending(path: "PlugIns/\(name).appex/embedded.mobileprovision")
+                if let h = (try? Data(contentsOf: extensionProfile)).flatMap(Signing.profileInfo) {
+                    Signing.forgetCachedProfile(uuid: h.uuid, log: log)
+                }
             }
         }
         try? FileManager.default.removeItem(at: buildComplete(device))
@@ -415,12 +417,14 @@ enum ClientBuild {
         let entitlements = dir.appending(path: "entitlements.plist")
         let helperEntitlements = dir.appending(path: "helper-entitlements.plist")
         let dropped = Signing.dropped(for: team)
-        log("assembling the app for \(platform.name)")
+        // Slashplayed's own loopback VPN, on a team whose profiles can have Network Extensions (a paid one).
+        let tunnelEntitlements = Signing.hasTunnel(dropped: dropped) ? dir.appending(path: "tunnel-entitlements.plist") : nil
+        log("assembling the app for \(platform.name)" + (tunnelEntitlements == nil ? ", without its own loopback VPN (a free team's)" : ""))
         try await ClientAssembly.assemble(app: app, platform: platform, platformResources: Paths.platformResources(device),
                                           templates: Paths.resource("client"), addons: Paths.resource("addons"),
                                           team: team.id, bundleID: bundleID,
                                           entitlements: entitlements, helperEntitlements: helperEntitlements,
-                                          droppedEntitlements: dropped)
+                                          tunnelEntitlements: tunnelEntitlements, droppedEntitlements: dropped)
         try await beforeSigning()
         let identity = try await Signing.provision(team: team, bundleID: bundleID, udid: device.udid,
                                                    stub: Paths.resource("signing"), work: dir.appending(path: "signing"),
@@ -434,12 +438,26 @@ enum ClientBuild {
         let helper = app.appending(path: "PlugIns/\(ClientAssembly.helperName).appex")
         try FileManager.default.copyItem(at: identity.profile, to: app.appending(path: "embedded.mobileprovision"))
         try FileManager.default.copyItem(at: helperIdentity.profile, to: helper.appending(path: "embedded.mobileprovision"))
+        // The tunnel's own profile, the same way: Network Extensions alone.
+        let tunnel = app.appending(path: "PlugIns/\(ClientAssembly.tunnelName).appex")
+        var tunnelIdentity: Signing.Identity?
+        if tunnelEntitlements != nil {
+            let id = try await Signing.provision(team: team, bundleID: ClientAssembly.tunnelBundleID(bundleID),
+                                                 udid: device.udid, stub: Paths.resource("signing"),
+                                                 work: dir.appending(path: "signing-tunnel"),
+                                                 dropped: Signing.tunnelDropped, onLine: log)
+            try FileManager.default.copyItem(at: id.profile, to: tunnel.appending(path: "embedded.mobileprovision"))
+            tunnelIdentity = id
+        }
         let shims = try FileManager.default.contentsOfDirectory(atPath: app.appending(path: "Frameworks").path)
             .filter { $0.hasSuffix(".dylib") }.sorted().map { app.appending(path: "Frameworks/\($0)").path }
         log("signing")
         try await Shell.run("/usr/bin/codesign", ["-f", "-s", identity.hash] + shims)
-        // Inside out: the helper is sealed into the app's signature, so it's signed before the app.
+        // Inside out: the extensions are sealed into the app's signature, so they're signed before the app.
         try await Shell.run("/usr/bin/codesign", ["-f", "-s", helperIdentity.hash, "--entitlements", helperEntitlements.path, helper.path])
+        if let tunnelIdentity, let tunnelEntitlements {
+            try await Shell.run("/usr/bin/codesign", ["-f", "-s", tunnelIdentity.hash, "--entitlements", tunnelEntitlements.path, tunnel.path])
+        }
         try await Shell.run("/usr/bin/codesign", ["-f", "-s", identity.hash, "--entitlements", entitlements.path, app.path])
         try ([bundleID, resourcesMark(device)] + dropped).joined(separator: " ").write(to: buildComplete(device), atomically: true, encoding: .utf8)
         try UUID().uuidString.write(to: buildIDFile(device), atomically: true, encoding: .utf8)

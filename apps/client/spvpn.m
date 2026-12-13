@@ -14,6 +14,11 @@
 // handling here. Without LocalDevVPN the screen says to turn on the VPN in its own app and come back. On iOS
 // the app is suspended while it's in the background, and the tries pick up again when it's back.
 //
+// A paid team's app carries a loopback VPN of its own (tunnel/, PlugIns/SPTunnel.appex; a free team's profiles
+// can't have Network Extensions, so its app has none). Then the wait first turns that on itself with
+// NETunnelProviderManager (tunnel_on, below), with no screen when it comes up within a few seconds: the
+// first time, iOS asks the person to allow the configuration (and for the passcode), over this app's screen.
+//
 // A refused connect means something else: the VPN is on, and the device's own services refuse through it.
 // That's cellular data: they answer through a loopback VPN only on Wi-Fi (LocalDevVPN's issue 31,
 // "Apple-enforced"; on the iPhone with Wi-Fi off, errno 61, where LocalDevVPN off times out, errno 60). Turning
@@ -28,6 +33,7 @@
 // tunnel that fails where a connect goes through searches again once (spjit.m's session), since 49152 itself
 // may be some other listener now.
 #import <Foundation/Foundation.h>
+#import <NetworkExtension/NetworkExtension.h>
 #import <UIKit/UIKit.h>
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -167,7 +173,7 @@ UIViewController *sp_scene_root(void) {
 
 // ---- the screen (spvpnscreen.swift: only the screen; its button comes back here)
 
-UIViewController *sp_vpn_screen(NSString *noun, BOOL localDevVPN, void (^turnOn)(void));  // spvpnscreen.swift
+UIViewController *sp_vpn_screen(NSString *noun, BOOL localDevVPN, BOOL own, void (^turnOn)(void));  // spvpnscreen.swift
 void sp_vpn_refused(UIViewController *screen, BOOL refused);  // spvpnscreen.swift
 void sp_screen_status(UIViewController *screen, NSString *text);  // spstyle.swift
 
@@ -223,6 +229,127 @@ static BOOL wifi_state(int e, BOOL *wireguard) {
     return e == ECONNREFUSED || paused;
 }
 
+// ---- Slashplayed's own loopback VPN (tunnel/SPTunnelProvider.swift)
+//
+// On the main thread throughout: NetworkExtension calls back on the main queue, which the wait's pump serves.
+
+static NSString *tunnel_id(void) { return [NSBundle.mainBundle.bundleIdentifier stringByAppendingString:@".tunnel"]; }
+
+// Whether this app has its own tunnel. $SP_VPN_NO_TUNNEL=1 (run.sh passes it) answers no in an app that has it,
+// to try the wait as a free team's app has it.
+static BOOL has_tunnel(void) {
+    if ([NSProcessInfo.processInfo.environment[@"SP_VPN_NO_TUNNEL"] isEqual:@"1"]) return NO;
+    NSURL *appex = [NSBundle.mainBundle.builtInPlugInsURL URLByAppendingPathComponent:@"SPTunnel.appex"];
+    return [NSFileManager.defaultManager fileExistsAtPath:appex.path];
+}
+
+static NSString *status_name(NEVPNStatus s) {
+    switch (s) {
+        case NEVPNStatusInvalid: return @"invalid";
+        case NEVPNStatusDisconnected: return @"disconnected";
+        case NEVPNStatusConnecting: return @"connecting";
+        case NEVPNStatusConnected: return @"connected";
+        case NEVPNStatusReasserting: return @"reasserting";
+        case NEVPNStatusDisconnecting: return @"disconnecting";
+    }
+    return [NSString stringWithFormat:@"%ld", (long)s];
+}
+
+static NSString *error_text(NSError *e) { return [NSString stringWithFormat:@"%@ %ld (%@)", e.domain, (long)e.code, e.localizedDescription]; }
+
+// Calls `then` once `m`'s status is one `ok` takes (YES), or at `until` (NO), checking every 50 ms.
+static void when_status(NETunnelProviderManager *m, BOOL (^ok)(NEVPNStatus), double until, void (^then)(BOOL)) {
+    if (ok(m.connection.status)) return then(YES);
+    if (now() > until) return then(NO);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        when_status(m, ok, until, then);
+    });
+}
+
+// `again`: once more by itself when it doesn't connect. On the iPhone 16 Pro, the first start after a reinstall
+// that changed the signing certificate (the Mac's Xcode identity to slashplayed-companion's) stayed disconnected
+// for the whole 10 s, and the next start, from the screen's button, connected in 0.17 s (2026-12-21; the cause
+// is unconfirmed, since the device's system log wasn't readable). So the retry loads the configuration again
+// first, as that tap did, before the person sees a screen.
+static void tunnel_start(NETunnelProviderManager *m, BOOL again, void (^done)(NSString *problem)) {
+    NSError *e = nil;
+    double t = now();
+    if (![m.connection startVPNTunnelAndReturnError:&e]) {
+        say([@"couldn't start Slashplayed's VPN: " stringByAppendingString:error_text(e)]);
+        return done(e.localizedDescription);
+    }
+    // 0.1 to 0.5 s on the iPhone 13 Pro (research/tunneltest).
+    when_status(m, ^BOOL(NEVPNStatus s) { return s == NEVPNStatusConnected; }, t + 10, ^(BOOL up) {
+        if (!up && again) {
+            say([NSString stringWithFormat:@"Slashplayed's VPN didn't connect within 10 s (%@): starting it once more",
+                 status_name(m.connection.status)]);
+            [m.connection stopVPNTunnel];
+            [m loadFromPreferencesWithCompletionHandler:^(NSError *e) {
+                if (e) say([@"couldn't load the VPN configuration again: " stringByAppendingString:error_text(e)]);
+                tunnel_start(m, NO, done);
+            }];
+            return;
+        }
+        say(up ? [NSString stringWithFormat:@"Slashplayed's VPN connected after %.2f s", now() - t]
+               : [NSString stringWithFormat:@"Slashplayed's VPN didn't connect within 10 s (%@)", status_name(m.connection.status)]);
+        done(up ? nil : @"Slashplayed's VPN didn't connect.");
+    });
+}
+
+// Whether iOS is asking the person to allow the configuration now: the wait shows its screen behind the prompt.
+static BOOL tunnel_asking;
+
+// Turns the tunnel on: its configuration loaded (added the first time, which iOS asks the person to allow, and
+// enabled again when another VPN was chosen in Settings since), then started. Started again when it says it's
+// on, since the wait only gets here when nothing answers through it: on the iPhone a tunnel left on for hours
+// still said connected but turned nothing around, and a stop and start fixed it (2026-12-13). `done` gets nil
+// once it's connected, else what went wrong, for the screen's status line.
+static void tunnel_on(void (^done)(NSString *problem)) {
+    [NETunnelProviderManager loadAllFromPreferencesWithCompletionHandler:^(NSArray<NETunnelProviderManager *> *all, NSError *e) {
+        if (e) {
+            say([@"couldn't read the VPN configurations: " stringByAppendingString:error_text(e)]);
+            return done(e.localizedDescription);
+        }
+        NETunnelProviderManager *found = nil;
+        for (NETunnelProviderManager *m in all)
+            if ([((NETunnelProviderProtocol *)m.protocolConfiguration).providerBundleIdentifier isEqual:tunnel_id()]) found = m;
+        void (^start)(NETunnelProviderManager *) = ^(NETunnelProviderManager *m) {
+            NEVPNStatus s = m.connection.status;
+            if (s == NEVPNStatusDisconnected || s == NEVPNStatusInvalid) return tunnel_start(m, YES, done);
+            say([NSString stringWithFormat:@"Slashplayed's VPN is %@, but nothing answers through it: starting it again", status_name(s)]);
+            [m.connection stopVPNTunnel];
+            when_status(m, ^BOOL(NEVPNStatus s) { return s == NEVPNStatusDisconnected || s == NEVPNStatusInvalid; }, now() + 5,
+                        ^(BOOL stopped) { tunnel_start(m, YES, done); });
+        };
+        if (found.enabled) return start(found);
+        NETunnelProviderManager *m = found ?: [NETunnelProviderManager new];
+        NETunnelProviderProtocol *proto = [NETunnelProviderProtocol new];
+        proto.providerBundleIdentifier = tunnel_id();
+        proto.serverAddress = @"10.7.0.1";  // what Settings > VPN shows; the provider doesn't read it
+        m.protocolConfiguration = proto;
+        m.localizedDescription = @"Slashplayed";
+        m.enabled = YES;
+        say(found ? @"enabling Slashplayed's VPN configuration" : @"adding Slashplayed's VPN configuration (iOS asks the person to allow it)");
+        tunnel_asking = !found;
+        [m saveToPreferencesWithCompletionHandler:^(NSError *e) {
+            tunnel_asking = NO;
+            if (e) {
+                // Don't Allow is one of these (NEVPNErrorDomain).
+                say([@"the VPN configuration wasn't saved: " stringByAppendingString:error_text(e)]);
+                return done(@"Slashplayed's VPN wasn't added. Tap Turn On, then Allow.");
+            }
+            // A saved configuration has to be loaded again before it starts (NEVPNErrorConfigurationInvalid otherwise).
+            [m loadFromPreferencesWithCompletionHandler:^(NSError *e) {
+                if (e) {
+                    say([@"couldn't load the saved VPN configuration: " stringByAppendingString:error_text(e)]);
+                    return done(e.localizedDescription);
+                }
+                start(m);
+            }];
+        }];
+    }];
+}
+
 // ---- the wait
 
 // Returns nil once a connect through the VPN works, right away when it's on. Else it shows the screen
@@ -242,16 +369,52 @@ NSString *sp_vpn_wait(void (^*pump)(double), NSString *noun) {
                 @"loopback VPN (LocalDevVPN, if you have it), then close Slashplayed and open it again.", noun];
     }
     *pump = ui;
+    // Its own tunnel, when the app has one, is turned on with no screen, unless iOS asks the person to allow it
+    // (the first time) or it doesn't come up. Not when refused: a VPN is on then, and only Wi-Fi helps.
+    BOOL own = has_tunnel();
+    __block BOOL busy = NO;
+    __block NSString *problem = nil;
     __block __weak UIViewController *weakScreen = nil;
-    BOOL localDevVPN = has_localdevvpn();
-    UIViewController *screen = sp_vpn_screen(noun, localDevVPN, ^{ turn_on(weakScreen); });
+    void (^own_on)(void) = ^{
+        if (busy) return;
+        busy = YES;
+        problem = nil;
+        if (weakScreen) sp_screen_status(weakScreen, @"Turning on Slashplayed's VPN…");
+        tunnel_on(^(NSString *p) {
+            busy = NO;
+            problem = p;
+            if (weakScreen) sp_screen_status(weakScreen, p ?: @"");
+        });
+    };
+    if (own && err != ECONNREFUSED) {
+        double t = now();
+        own_on();
+        // Up to two starts of 10 s each (tunnel_start's retry), plus the stop between them.
+        while (busy && !tunnel_asking && now() - t < 30) (*pump)(0.05);
+        if (!busy && !problem && !(err = sp_vpn_errno())) {
+            // Not "the loopback VPN is on": the companion counts that line against the screen's (Marker.vpnOn).
+            say([NSString stringWithFormat:@"Slashplayed's VPN is on, after %.2f s with no screen", now() - t]);
+            return nil;
+        }
+        if (!busy && !problem) {
+            say([NSString stringWithFormat:@"%@ through Slashplayed's VPN: errno %d (%s)", sp_vpn_endpoints().firstObject, err, strerror(err)]);
+            problem = @"Slashplayed's VPN is on, but nothing answers through it yet. Tap Turn On to start it again.";
+        }
+    }
+    BOOL localDevVPN = !own && has_localdevvpn();
+    UIViewController *screen = sp_vpn_screen(noun, localDevVPN, own, ^{
+        if (own) own_on();
+        else turn_on(weakScreen);
+    });
     weakScreen = screen;
+    if (busy) sp_screen_status(screen, @"Allow Slashplayed's VPN when iOS asks.");
+    else if (problem) sp_screen_status(screen, problem);
     BOOL wg = NO, refused = wifi_state(err, &wg);
     sp_vpn_wireguard(screen, wg);
     sp_vpn_refused(screen, refused);
     [root presentViewController:screen animated:NO completion:nil];
     // One line: the companion follows it (ClientLauncher.Marker.vpnOff).
-    say([NSString stringWithFormat:@"waiting for the loopback VPN (%@)", localDevVPN ? @"LocalDevVPN installed"
+    say([NSString stringWithFormat:@"waiting for the loopback VPN (%@)", own ? @"Slashplayed's own" : localDevVPN ? @"LocalDevVPN installed"
          : sp_wg_configured() ? @"WireGuard's tunnel set up" : @"LocalDevVPN not installed"]);
     if (refused) say(err == ECONNREFUSED ? @"refused: the VPN is on, and this needs Wi-Fi (cellular data?)"
                                          : @"offline: WireGuard pauses with no network, and this needs Wi-Fi");

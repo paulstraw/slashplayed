@@ -4,8 +4,9 @@
 //
 // Requests ("op"):
 //   "profiles": with the Apple token the device keeps ("token": what spapple.m stores), downloads the
-//     team provisioning profiles of the App IDs "app" and "helper" on team "team". The reply's "app" and
-//     "helper" are the profile files (base64), and "remade" lists the App IDs that had lapsed and were made
+//     team provisioning profiles of the App IDs "app" and "helper" on team "team", and "tunnel" when it's given
+//     (a paid team's app carries its own loopback VPN, App ID <app>.tunnel). The reply's "app", "helper", and
+//     "tunnel" are the profile files (base64), and "remade" lists the App IDs that had lapsed and were made
 //     again first (a free team's last 7 days). Its "anisette_state" is set when the anisette server
 //     re-provisioned this device's machine identity, for the caller to store with the token, in a failed
 //     reply too: the server moved on from the old identity before the step that failed.
@@ -90,6 +91,9 @@ struct ProfilesRequest {
     team: String,
     app: String,
     helper: String,
+    /// The loopback tunnel's App ID, when the app has the tunnel (a paid team's, so it never lapses).
+    #[serde(default)]
+    tunnel: Option<String>,
 }
 
 /// The client identity a sign-in claims, iloader 2.4.2's, as the companion's (apps/companion-rs/src/account.rs):
@@ -265,12 +269,19 @@ async fn fetch(req: &ProfilesRequest, storage: &MemoryStorage) -> Result<Value, 
     let b64 = base64::engine::general_purpose::STANDARD;
     let app = session.download_team_provisioning_profile(&team, &app_id, None).await?;
     let helper = session.download_team_provisioning_profile(&team, &helper_id, None).await?;
-    Ok(json!({
+    let mut reply = json!({
         "ok": true,
         "app": b64.encode(app.encoded_profile.as_ref()),
         "helper": b64.encode(helper.encoded_profile.as_ref()),
         "remade": missing,
-    }))
+    });
+    // Not made when it's missing: only a paid team's app has a tunnel, and a paid team's App IDs don't lapse.
+    if let Some(tunnel) = &req.tunnel {
+        let tunnel_id = find(tunnel)?;
+        let profile = session.download_team_provisioning_profile(&team, &tunnel_id, None).await?;
+        reply["tunnel"] = json!(b64.encode(profile.encoded_profile.as_ref()));
+    }
+    Ok(reply)
 }
 
 // ---- The launcher's Apple sign-in ("login", "login_answer", "login_cancel")

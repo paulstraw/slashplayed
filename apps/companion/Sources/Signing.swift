@@ -30,11 +30,21 @@ enum Signing {
     static let teamKey = "team"
     static let bundlePrefixKey = "bundleIDPrefix"
 
-    /// The memory entitlement a free Personal Team's profile can't have: Apple refuses a profile with
+    /// Slashplayed's own loopback VPN's entitlement (apps/client/tunnel, PlugIns/SPTunnel.appex): the app's, so
+    /// its launcher can turn the tunnel on (NETunnelProviderManager manages only a provider the app is entitled
+    /// to), and the tunnel's.
+    static let networkExtension = "com.apple.developer.networking.networkextension"
+
+    /// What a free Personal Team's profile can't have. Apple refuses a profile with
     /// extended-virtual-addressing outright, but grants increased-memory-limit, and with that alone every
-    /// flavor, Retail included, reaches the world and plays (tested on the headset). Left out of the stub's
-    /// profile request and the app's signature for a free team; paid teams get both.
-    static let freeTeamDropped = ["com.apple.developer.kernel.extended-virtual-addressing"]
+    /// flavor, Retail included, reaches the world and plays (tested on the headset). And it refuses Network
+    /// Extensions ("Personal development teams … do not support the Network Extensions capability", Xcode 27.2),
+    /// so a free team's app has no tunnel of its own and uses WireGuard or another loopback VPN. Left out of
+    /// the stub's profile request and the app's signature for a free team; paid teams get them all.
+    static let freeTeamDropped = ["com.apple.developer.kernel.extended-virtual-addressing", networkExtension]
+
+    /// Whether the team's app carries its own loopback VPN: a paid team's only (freeTeamDropped).
+    static func hasTunnel(dropped: [String]) -> Bool { !dropped.contains(networkExtension) }
 
     /// What the chosen team's build leaves out (freeTeamDropped for a free team). Empty while no team is
     /// chosen or its account isn't signed in (the build then stops on that anyway).
@@ -47,8 +57,13 @@ enum Signing {
     static func dropped(for team: Team) -> [String] { team.isFree ? freeTeamDropped : [] }
 
     /// What the JIT helper's profile leaves out of the stub's capabilities: all of them. The helper
-    /// (PlugIns/SPJitHelper.appex) needs none of the app's memory entitlements.
+    /// (PlugIns/SPJitHelper.appex) needs none of the app's memory entitlements, nor Network Extensions.
     static let helperDropped = ["com.apple.developer.kernel.increased-memory-limit",
+                                "com.apple.developer.kernel.extended-virtual-addressing", networkExtension]
+
+    /// What the loopback tunnel's profile leaves out (PlugIns/SPTunnel.appex): the memory entitlements. It keeps
+    /// Network Extensions, its one capability.
+    static let tunnelDropped = ["com.apple.developer.kernel.increased-memory-limit",
                                 "com.apple.developer.kernel.extended-virtual-addressing"]
 
     /// The device app's bundle ID: <prefix>.slashplayed, the prefix being the chosen team's ID unless the

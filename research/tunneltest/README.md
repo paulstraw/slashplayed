@@ -39,5 +39,12 @@ app waits on that answer. Later launches only start it.
   was on (iOS runs one at a time), so those connects went through ours.
 - **Free Personal Team**: refused before any profile: "Personal development teams, including "…", do not
   support the Network Extensions capability."
-- Not yet run: the JIT helper's RemotePairing tunnel and attach through it (the connect only shows the
-  listener accepts), cellular data, and visionOS on the headset.
+- **The JIT helper attaches through it** (iPhone 13 Pro, 2026-12-13): with only this tunnel on, a Classic
+  launch's helper brought its RemotePairing tunnel up through 10.7.0.1:49152 in 0.25 s, attached in 1.1 s,
+  and prepared 2832 pages with none failed, as through LocalDevVPN.
+- **A tunnel left on for hours can go stale**: hours after the first run it still said connected, but
+  connects through it timed out (errno 60). Stopping and starting it fixed that at once (connected in
+  0.11 s, connects in 0 to 2 ms), so the device app restarts a tunnel that says it's on when nothing
+  answers through it (apps/client/spvpn.m).
+- Not yet run: cellular data, and visionOS on the headset.
+- The device app carries this tunnel now, on a paid team (apps/client/tunnel).

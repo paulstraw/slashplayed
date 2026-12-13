@@ -229,9 +229,9 @@ final class Settings: ObservableObject {
     // The drill's states: `settings` (the sheet as it opens), `signing`, `display`, `games`, and `about`
     // (scrolled to that section, or the first game's), `sign-in` (Sign In…'s screen), `sign-in-launch`
     // (the sign-in screen as a launch with no saved sign-in shows it, full screen; it saves nothing),
-    // `vpn`, `vpn-other`, `vpn-refused`, `vpn-wireguard`, `vpn-wireguard-refused`, `pair`, and `pair-code` (the VPN
-    // wait's, with LocalDevVPN installed, as without it, and on cellular data, then as a device with its WireGuard
-    // tunnel has them, and the pairing screen's, the last asking for the code; they do nothing but the share), `acknowledgements` (its
+    // `vpn`, `vpn-other`, `vpn-refused`, `vpn-wireguard`, `vpn-wireguard-refused`, `vpn-own`, `vpn-own-refused`, `pair`,
+    // and `pair-code` (the VPN wait's, with LocalDevVPN installed, as without it, and on cellular data, then as a
+    // device with its WireGuard tunnel has them, then a paid team's app with its own VPN, and the pairing screen's, the last asking for the code; they do nothing but the share), `acknowledgements` (its
     // page), `license-<file>` (one license's text, e.g. license-rust-std), and `alert-forget-signin`,
     // `apple-sign-in` (Sign In to Apple…'s screen: a real sign-in, as a tap's is), `apple-sign-in-code`,
     // `apple-sign-in-texts`, and `apple-sign-in-done` (its 2FA step, by device and by text with made-up
@@ -256,7 +256,7 @@ final class Settings: ObservableObject {
     // The VPN wait without LocalDevVPN, whatever this device has: before WireGuard's tunnel was handed over or
     // after, and refused, through WireGuard or another VPN. Its share button is a real share, as a tap's is.
     private func vpnDrill(setUp: Bool, on: Bool, refused: Bool) {
-        let screen = vpnScreen(sp_device_noun() as NSString, false, {})
+        let screen = vpnScreen(sp_device_noun() as NSString, false, false, {})
         (screen as? LauncherHost)?.vpn?.wireguardSetUp = setUp
         vpnWireGuard(screen, on)
         vpnRefused(screen, refused)
@@ -282,7 +282,14 @@ final class Settings: ObservableObject {
             "about": { self.scrollTo?("about") },
             "sign-in": { self.signIn() },
             "sign-in-launch": { self.presentDrill(signInScreen(sp_device_noun() as NSString, { _, _ in "A drill: nothing was saved." }, nil)) },
-            "vpn": { self.presentDrill(vpnScreen(sp_device_noun() as NSString, true, {})) },
+            "vpn": { self.presentDrill(vpnScreen(sp_device_noun() as NSString, true, false, {})) },
+            // Slashplayed's own VPN (a paid team's app), off and refused. The button does nothing here.
+            "vpn-own": { self.presentDrill(vpnScreen(sp_device_noun() as NSString, false, true, {})) },
+            "vpn-own-refused": {
+                let screen = vpnScreen(sp_device_noun() as NSString, false, true, {})
+                vpnRefused(screen, true)
+                self.presentDrill(screen)
+            },
             "vpn-other": { self.vpnDrill(setUp: false, on: false, refused: false) },
             "vpn-refused": { self.vpnDrill(setUp: false, on: false, refused: true) },
             "vpn-wireguard": { self.vpnDrill(setUp: true, on: false, refused: false) },
@@ -623,6 +630,14 @@ struct AcknowledgementsView: View {
                 ForEach(licenses, id: \.self) { NavigationLink($0.name, value: Page.license($0)) }
             } footer: {
                 Text("Slashplayed includes these open-source components and the Goodmountain typeface.")
+            }
+            // A credit, not a license: the tunnel (apps/client/tunnel) is written for Slashplayed on LocalDevVPN's
+            // technique, and none of its code is in the app.
+            Section {
+                Link("LocalDevVPN", destination: URL(string: "https://github.com/jkcoxson/LocalDevVPN")!)
+            } footer: {
+                Text("Slashplayed’s own VPN works the way LocalDevVPN does, sending each packet back to this device with "
+                     + "its addresses swapped. Thanks to its authors for the technique. Slashplayed’s VPN is its own code.")
             }
         }
         .listStyle(.insetGrouped)

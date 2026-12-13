@@ -278,8 +278,12 @@ final class SigningTests: XCTestCase {
         XCTAssertThrowsError(try Signing.pick([Self.paid, Self.paid2, Self.free], stored: nil, xcodeLast: Self.free.id)) {
             XCTAssertEqual(($0 as? Signing.Problem)?.title, "Pick a team")
         }
-        XCTAssertEqual(Signing.dropped(for: Self.free), ["com.apple.developer.kernel.extended-virtual-addressing"])
+        // A free team's app has no loopback VPN of its own: Apple refuses it Network Extensions.
+        XCTAssertEqual(Signing.dropped(for: Self.free), ["com.apple.developer.kernel.extended-virtual-addressing",
+                                                         "com.apple.developer.networking.networkextension"])
+        XCTAssertFalse(Signing.hasTunnel(dropped: Signing.dropped(for: Self.free)))
         XCTAssertEqual(Signing.dropped(for: Self.paid), [])
+        XCTAssertTrue(Signing.hasTunnel(dropped: Signing.dropped(for: Self.paid)))
     }
 
     /// A profile's UUID and expiry, from the plist inside its CMS envelope (made-up bytes around one here).
