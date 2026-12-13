@@ -32,8 +32,12 @@ app waits on that answer. Later launches only start it.
 
 - **Paid team**: Xcode enabled Network Extensions on both App IDs and made both profiles
   with `packet-tunnel-provider`; the signed app and extension claim it. iOS and visionOS both build and
-  provision. Installed on the iPhone 13 Pro (iOS 27.2.1); the app reached the "Add VPN Configurations"
-  prompt and waits there for a person.
+  provision.
+- **The tunnel works on the iPhone 13 Pro** (iOS 27.2.1). After the person allowed "Add VPN Configurations"
+  and entered the passcode, `startVPNTunnel()` reached connected in 0.48 s, and three TCP connects to
+  10.7.0.1:49152 went through it in 2 ms each. Starting it took over from the other loopback VPN that
+  was on (iOS runs one at a time), so those connects went through ours.
 - **Free Personal Team**: refused before any profile: "Personal development teams, including "…", do not
   support the Network Extensions capability."
-- Not yet run: the tunnel itself on a device (it needs the prompt allowed), and visionOS on the headset.
+- Not yet run: the JIT helper's RemotePairing tunnel and attach through it (the connect only shows the
+  listener accepts), cellular data, and visionOS on the headset.
