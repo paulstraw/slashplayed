@@ -94,9 +94,18 @@ static int connect_errno(int port) {
     return connect_addr((struct sockaddr *)&a, sizeof a);
 }
 
+void sp_wg_ensure(void);  // spwireguard.swift
+BOOL sp_wg_seen(void);  // spwireguard.swift
+BOOL sp_wg_configured(void);  // spwireguard.swift
+void sp_vpn_wireguard(UIViewController *screen, BOOL on);  // spvpnscreen.swift
+
 // 0 when a TCP connect to the device's likeliest RemotePairing endpoint goes through the VPN, else the
-// errno. Not logged: the wait tries it every second.
-int sp_vpn_errno(void) { return connect_errno(port_of(sp_vpn_endpoints().firstObject)); }
+// errno. Not logged: the wait tries it every second. With WireGuard, the connect goes through only while a
+// reflector runs (spwg.swift), so this one's started first when the device has a WireGuard config.
+int sp_vpn_errno(void) {
+    sp_wg_ensure();
+    return connect_errno(port_of(sp_vpn_endpoints().firstObject));
+}
 
 // The endpoints from a Bonjour search for _remotepairing._tcp: each advertised port that connects through
 // the VPN, this device's own service first (sp_bonjour_loopbacks), then 49152. A connect alone doesn't
@@ -163,9 +172,11 @@ void sp_screen_status(UIViewController *screen, NSString *text);  // spstyle.swi
 static NSURL *enable_url(void) { return [NSURL URLWithString:@"localdevvpn://enable?scheme=slashplayed"]; }
 
 // Whether LocalDevVPN is installed, so the screen offers to turn it on. $SP_VPN_NO_LOCALDEVVPN=1 (run.sh passes
-// it) answers no on a device that has it, to try the screen and wait as a device without it has them.
+// it) answers no on a device that has it, to try the screen and wait as a device without it has them. And no
+// once this device has its WireGuard tunnel (spwireguard.swift): the person chose WireGuard, so the screen
+// speaks to it, and LocalDevVPN isn't opened over it.
 static BOOL has_localdevvpn(void) {
-    if ([NSProcessInfo.processInfo.environment[@"SP_VPN_NO_LOCALDEVVPN"] isEqual:@"1"]) return NO;
+    if ([NSProcessInfo.processInfo.environment[@"SP_VPN_NO_LOCALDEVVPN"] isEqual:@"1"] || sp_wg_configured()) return NO;
     return [UIApplication.sharedApplication canOpenURL:enable_url()];
 }
 
@@ -202,6 +213,7 @@ NSString *sp_vpn_wait(void (^*pump)(double), NSString *noun) {
     UIViewController *screen = sp_vpn_screen(noun, localDevVPN, ^{ turn_on(weakScreen); });
     weakScreen = screen;
     BOOL refused = err == ECONNREFUSED;
+    sp_vpn_wireguard(screen, refused && sp_wg_seen());
     sp_vpn_refused(screen, refused);
     [root presentViewController:screen animated:NO completion:nil];
     // One line: the companion follows it (ClientLauncher.Marker.vpnOff).
@@ -232,6 +244,7 @@ NSString *sp_vpn_wait(void (^*pump)(double), NSString *noun) {
             refused = !refused;
             say([NSString stringWithFormat:@"%@: errno %d (%s)%@", sp_vpn_endpoints().firstObject, e, strerror(e),
                  refused ? @": the VPN is on, and this needs Wi-Fi (cellular data?)" : @""]);
+            if (refused) sp_vpn_wireguard(screen, sp_wg_seen());
             sp_vpn_refused(screen, refused);
         }
         // Once, by itself, and only when it's off: an openURL from an app that isn't active yet goes nowhere.
