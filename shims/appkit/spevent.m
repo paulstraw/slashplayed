@@ -92,6 +92,9 @@ static SPEvent *sp_current_event;
 static NSMutableArray *sp_local_monitors;  // [mask, handler] pairs
 static int sp_logged_events;
 static void sp_touchpad_poll(void);  // sptouchpad.m: touchpad swipes as F16-F19
+static void sp_vpad_poll(void);  // spvpad.m: the on-screen controller, once the scene window is key
+static BOOL sp_vpad_finger_still(CGPoint u, CGSize bounds);  // spvpad.m: a finger that only taps (by a stick, or while one moves)
+static NSTimeInterval sp_vpad_settle(void);  // spvpad.m: how long a new finger's movement is let go (0: not)
 static void sp_clipboard_keep_paste(void);  // spclipboard.m: the edit menu's Paste, read with no prompt
 static void sp_keyboard_rotation(BOOL starting);  // spkeyboard.m: the iPhone's zoom comes off for a turn
 
@@ -420,12 +423,70 @@ static void sp_post_motion(NSUInteger type, CGFloat dx, CGFloat dy) {
 // Raw and pointer movement side by side, while not frozen, to check the raw deltas' sign and scale.
 static CGFloat sp_cmp_raw_x, sp_cmp_raw_y, sp_cmp_ptr_x, sp_cmp_ptr_y;
 
+// While frozen, a finger's movement turns the camera. No finger moves this far between two touch
+// events (a quarter of the window's height): a move that does is the mouse being handed from one place
+// to another (a finger landing away from where the last one lifted, with the client in mouselook or
+// gamepad mode), and sent as a turn it would swing the camera, often straight above the character.
+static BOOL sp_finger_jump(CGFloat dx, CGFloat dy) {
+    CGFloat limit = sp_game_rect().size.height * 0.25;
+    return limit > 0 && dx * dx + dy * dy > limit * limit;
+}
+
+// How much a finger's movement left and right turns the camera, against the same movement of a mouse: NSUserDefaults
+// "sp_turn_speed", 0.5 to 6; 2 by default.
+static CGFloat sp_turn_speed(void) {
+    static double speed = -1;
+    if (speed < 0) {
+        id v = [NSUserDefaults.standardUserDefaults objectForKey:@"sp_turn_speed"];
+        speed = v ? fmin(fmax([v doubleValue], 0.5), 6) : 2;
+    }
+    return speed;
+}
+
+// How much a finger's movement up and down tilts the camera: NSUserDefaults "sp_pitch_speed", 0.2 to 4;
+// 1.4 by default (a mouse's is 1).
+static CGFloat sp_pitch_speed(void) {
+    static double speed = -1;
+    if (speed < 0) {
+        id v = [NSUserDefaults.standardUserDefaults objectForKey:@"sp_pitch_speed"];
+        speed = v ? fmin(fmax([v doubleValue], 0.2), 4) : 1.4;
+    }
+    return speed;
+}
+
+static int sp_turns_since_freeze;  // finger turns sent since the cursor froze
+
 // raw: GCMouse's raw movement reports this movement too, once it has reported any.
 static void sp_mouse_moved_to(CGPoint p, NSUInteger type, BOOL raw) {
     CGFloat dx = p.x - sp_pointer.x, dy = sp_pointer.y - p.y;
     sp_pointer = p;
     sp_pointer_by_mouse = raw;
     if (sp_mouse_frozen) {
+        if (!raw && sp_finger_jump(dx, dy)) {
+            static int logged;
+            if (logged++ < 10) sp_stub_log("input: a finger's jump while frozen, not sent as a turn");
+            return;
+        }
+        if (!raw) {
+            // One touch event turns at most this far: after a stall (the game loading, often on the
+            // first turn after a login or a /reload) the finger's movement arrives in one event, and
+            // sent as one turn it swings the camera, often to above the character. The first event
+            // after the freeze, which also holds what moved before it, gets less.
+            CGFloat h = sp_game_rect().size.height;
+            CGFloat cap = h * (sp_turns_since_freeze++ == 0 ? 0.02 : 0.05);
+            CGFloat len = sqrt(dx * dx + dy * dy);
+            if (cap > 0 && len > cap) {
+                dx *= cap / len;
+                dy *= cap / len;
+            }
+            // A finger's turn, faster than a mouse's: a phone's screen is short for a whole turn (left and
+            // right: sp_turn_speed; up and down: sp_pitch_speed). A thumb swiping sideways moves in an
+            // arc, rising as it goes: a move mostly across tilts half as much, so a turn stays level; a
+            // move mostly up or down tilts in full.
+            if (fabs(dy) < fabs(dx)) dy *= 0.5;
+            dx *= sp_turn_speed();
+            dy *= sp_pitch_speed();
+        }
         if (!raw || !sp_raw_moves) sp_post_motion(type, dx, dy);
         return;
     }
@@ -481,6 +542,7 @@ static void sp_set_mouse_frozen(BOOL frozen) {
         sp_stub_log([NSString stringWithFormat:@"input: cursor %s at %.0f,%.0f (raw moves %s)", frozen ? "frozen" : "freed",
                      sp_mouse.x, sp_mouse.y, sp_raw_moves ? "seen" : "not seen"].UTF8String);
     sp_mouse_frozen = frozen;
+    if (frozen) sp_turns_since_freeze = 0;
     sp_pointer_lock_update();
     if (frozen || !sp_assistive_mouse() || !sp_pointer_by_mouse) return;
     sp_set_apart(sp_mouse);
@@ -494,6 +556,23 @@ static void sp_set_mouse_frozen(BOOL frozen) {
 // by both the touch's button mask and GCMouse.
 static void sp_mouse_button(NSInteger button, BOOL down, CGPoint p) {
     if (!!(sp_mouse_buttons & (1u << button)) == down) return;
+    // The client moved the cursor away (warped it: its gamepad mode centres it when a stick moves) while
+    // the finger is back where it last lifted: the cursor is brought to the finger with a move before the
+    // press. Pressed away from where the client last put the cursor, its mouselook took the whole way
+    // from there as the first turn, swinging the camera (mostly up and down, to above the character).
+    BOOL away = down && !sp_mouse_frozen && (fabs(sp_mouse.x - p.x) >= 0.5 || fabs(sp_mouse.y - p.y) >= 0.5);
+    if (away) {
+        static int logged;
+        if (logged++ < 10)
+            sp_stub_log([NSString stringWithFormat:@"input: cursor brought from %.0f,%.0f to the finger at %.0f,%.0f before the press",
+                         sp_mouse.x, sp_mouse.y, p.x, p.y].UTF8String);
+        sp_pointer_offset = CGPointZero;
+        sp_pointer = p;
+        sp_mouse = p;
+        sp_post_motion(SPMouseMoved, 0, 0);  // at p, with no turn: the client's cursor is there now
+        sp_cursor_from_rects();
+        sp_cursor_update();
+    }
     if (p.x != sp_pointer.x || p.y != sp_pointer.y) sp_mouse_moved_to(p, sp_motion_type(), YES);
     p = sp_mouse;  // differs while frozen
     NSUInteger type = button == 0 ? (down ? SPLeftMouseDown : SPLeftMouseUp)
@@ -833,6 +912,9 @@ static double sp_chord_window(void) {
     NSMutableArray<UITouch *> *_chord;    // fingers landed together, pressing nothing until resolved
     NSMapTable<UITouch *, NSValue *> *_chord_at;      // where each of them landed
     NSMapTable<UITouch *, NSNumber *> *_finger_button;  // the button (UIKit's bit) a resolved chord's finger holds
+    NSMapTable<UITouch *, NSValue *> *_still_at;  // fingers that landed by an on-screen stick: where they landed
+    NSMapTable<UITouch *, NSNumber *> *_born;     // when each finger landed (sp_vpad_settle)
+    NSTimeInterval _last_move_at;         // the last touchesMoved: (a stall's gap)
     NSUInteger _chord_gen;                // bumped on resolve, so a stale window timer does nothing
     UIEventButtonMask _pointer_mask;      // the buttons the pointer touch last reported
     UIEventButtonMask _mask;              // the buttons reported down
@@ -856,6 +938,8 @@ static double sp_chord_window(void) {
     _chord = [NSMutableArray array];
     _chord_at = [NSMapTable strongToStrongObjectsMapTable];
     _finger_button = [NSMapTable strongToStrongObjectsMapTable];
+    _still_at = [NSMapTable strongToStrongObjectsMapTable];
+    _born = [NSMapTable strongToStrongObjectsMapTable];
     UIHoverGestureRecognizer *hover = [[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(hover:)];
     [self addGestureRecognizer:hover];
     // Scroll wheel and two-finger trackpad scrolls, without touches.
@@ -1159,8 +1243,13 @@ static double sp_chord_window(void) {
     return mask;
 }
 
+// A finger that landed by an on-screen stick, or while one is pushed, stays where it landed
+// (sp_vpad_finger_still): it taps (a button, a target) but doesn't drag. It's nearly always a thumb that
+// missed the stick or a stray touch, and its drag would turn the camera (the game's left-drag), often far
+// enough to swing it above the character.
 - (CGPoint)sp_location:(UITouch *)t {
-    return sp_from_uikit([t locationInView:self]);
+    NSValue *still = [_still_at objectForKey:t];
+    return sp_from_uikit(still ? still.CGPointValue : [t locationInView:self]);
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
@@ -1172,7 +1261,18 @@ static double sp_chord_window(void) {
         }
         [_touches addObject:t];
 #if !TARGET_OS_VISION
+        if (sp_finger(t) && sp_vpad_finger_still([t locationInView:self], self.bounds.size)) {
+            [_still_at setObject:[NSValue valueWithCGPoint:[t locationInView:self]] forKey:t];
+            static int logged;
+            if (logged++ < 20) sp_stub_log("input: a finger landed by a stick, or while one moves: it taps, it doesn't drag");
+        }
+        if (sp_finger(t)) [_born setObject:@(t.timestamp) forKey:t];
         if (sp_finger(t)) sp_pointer_offset = CGPointZero;  // the cursor goes where the finger lands
+        // The cursor frozen (mouselook, or the client's gamepad mode, which an on-screen controller's
+        // stick keeps on): the finger that will move the mouse takes over from where it lands, with no
+        // movement from where the last one was. That movement would be a turn: a stray tap while the
+        // stick moves you would swing the camera.
+        if (sp_finger(t) && sp_mouse_frozen && _touches.count == 1) sp_pointer = [self sp_location:t];
 #endif
         if (!sp_click_touches && sp_assistive_mouse() && t.type == UITouchTypeDirect && t.majorRadiusTolerance == 0) {
             sp_click_touches = YES;
@@ -1223,6 +1323,7 @@ static double sp_chord_window(void) {
     [_chord_at removeAllObjects];
     [_touches removeObject:lead];
     [_touches insertObject:lead atIndex:0];  // the mover (sp_mover:)
+    if (sp_mouse_frozen) sp_pointer = at;  // the lead takes over where it landed (no turn: see touchesBegan:)
     static int logged;
     if (logged++ < 20)
         sp_stub_log([NSString stringWithFormat:@"input: %lu-finger chord, button %lu, %s finger",
@@ -1267,6 +1368,8 @@ static double sp_chord_window(void) {
     for (UITouch *t in touches) {
         [_chord_at removeObjectForKey:t];
         [_finger_button removeObjectForKey:t];
+        [_still_at removeObjectForKey:t];
+        [_born removeObjectForKey:t];
     }
     if (!_chord.count) _chord_gen++;
     if ([self sp_by_first] && _touches.count && _touches.firstObject != first) {
@@ -1284,6 +1387,30 @@ static double sp_chord_window(void) {
     UITouch *mover = [self sp_mover:touches];
     CGPoint p = [touches containsObject:mover] ? [self sp_location:mover] : sp_pointer;
     [self sp_buttons:[self sp_mask:event touches:touches] at:p];
+    // A finger's first instant (on-screen controller on): its movement then isn't sent, the mouse just
+    // follows it from where it is when that's over. A brushed or slipped touch makes its whole jump in
+    // that instant, and as a drag it would swing the camera; a deliberate drag loses only its start. That
+    // movement is never sent, not as a turn (frozen) nor as one long drag once it's over (the client,
+    // starting its mouselook on that drag, turned the camera by all of it).
+    NSNumber *born = [_born objectForKey:mover];
+    NSTimeInterval since = born ? event.timestamp - fmax(born.doubleValue, _last_move_at) : 0;
+    _last_move_at = event.timestamp;
+    NSTimeInterval settle = sp_vpad_settle();
+    if (born && settle > 0 && event.timestamp - born.doubleValue < settle) {
+        sp_pointer = p;
+        if (!sp_mouse_frozen) sp_mouse = p;
+        return;
+    }
+    // A stall: the app didn't get the finger's moves for a while (the game loading, as on the first turn
+    // after a login or a /reload), and they come as one. Sent as a turn, it swings the camera; it's let go.
+    if (sp_mouse_frozen && ![self sp_raw:mover] && since > 0.07) {
+        static int logged;
+        if (logged++ < 10)
+            sp_stub_log([NSString stringWithFormat:@"input: %.0f ms without a move, %.0f,%.0f not turned",
+                         since * 1000, p.x - sp_pointer.x, p.y - sp_pointer.y].UTF8String);
+        sp_pointer = p;
+        return;
+    }
     if (p.x != sp_pointer.x || p.y != sp_pointer.y) sp_mouse_moved_to(p, sp_motion_type(), [self sp_raw:mover]);
 }
 
@@ -1688,6 +1815,7 @@ static void sp_quit_drill(NSApplication *app) {
     sp_window_track_scene();
     sp_key_repeats();
     sp_touchpad_poll();
+    sp_vpad_poll();
     for (NSUInteger i = 0; i < sp_events.count; i++) {
         SPEvent *e = sp_events[i];
         if (!(mask & (1ull << e->type))) continue;

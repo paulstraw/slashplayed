@@ -138,8 +138,9 @@ A paid **Apple Developer Program** membership signs for a year, with none of tho
   the game install, and update checks. Changing the team or bundle ID
   prefix makes a new app on each device, with no game files: they're fetched or copied again.
 - **The device** (the gear on Slashplayed's start screen): the saved sign-in, each game's build and
-  where it came from, its region, its WoW account, its addons, Open in Files, Reset Game Settings, and
-  Display (the render scale).
+  where it came from, its region, its WoW account, its addons, Open in Files, Reset Game Settings,
+  Display (the render scale), and on an iPad or iPhone Touch: Click With, and the On-Screen Controller,
+  thumbsticks (and optionally A, B, X, Y) drawn over the game, which reads them as a connected controller.
 
 ## Updates
 
