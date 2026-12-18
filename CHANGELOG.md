@@ -6,6 +6,13 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- An on-screen controller for the iPad and iPhone: Settings > Touch > On-Screen Controller puts
+  thumbsticks (and, if you like, A, B, X, and Y) over the game, which reads them as a connected
+  controller. The left stick moves you, the right one turns the camera; with Left Stick Only, drag on
+  the game to turn it. It turns on the game's gamepad setting for you.
+
 ### Changed
 
 - Slashplayed no longer requires LocalDevVPN, which Apple took off the App Store. Any loopback VPN on

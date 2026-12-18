@@ -92,6 +92,7 @@ static SPEvent *sp_current_event;
 static NSMutableArray *sp_local_monitors;  // [mask, handler] pairs
 static int sp_logged_events;
 static void sp_touchpad_poll(void);  // sptouchpad.m: touchpad swipes as F16-F19
+static void sp_vpad_poll(void);  // spvpad.m: the on-screen controller, once the scene window is key
 static void sp_clipboard_keep_paste(void);  // spclipboard.m: the edit menu's Paste, read with no prompt
 static void sp_keyboard_rotation(BOOL starting);  // spkeyboard.m: the iPhone's zoom comes off for a turn
 
@@ -1688,6 +1689,7 @@ static void sp_quit_drill(NSApplication *app) {
     sp_window_track_scene();
     sp_key_repeats();
     sp_touchpad_poll();
+    sp_vpad_poll();
     for (NSUInteger i = 0; i < sp_events.count; i++) {
         SPEvent *e = sp_events[i];
         if (!(mask & (1ull << e->type))) continue;

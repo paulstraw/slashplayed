@@ -280,4 +280,6 @@ SP_STUB_CLASS_BODY
 
 #include "../appkit/sptouchpad.m"
 
+#include "../appkit/spvpad.m"
+
 #include "../appkit/spkeyboard.m"
