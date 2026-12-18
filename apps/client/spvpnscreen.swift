@@ -19,10 +19,19 @@ private struct VPNView: View {
     @ObservedObject var model: VPNModel
     let noun: String
     let localDevVPN: Bool
+    let airplane: Bool
     let turnOn: () -> Void
+    let airplaneOn: () -> Void
 
     var body: some View {
-        if model.refused {
+        if model.refused && airplane {
+            // Settings > Cellular Data > Airplane Mode Shortcuts: spvpn.m runs the Shortcut once by itself.
+            LauncherScreen(model: screen, title: "Turning On Airplane Mode", message: airplaneMessage) {
+                Button("Turn On Airplane Mode", action: airplaneOn)
+                    .buttonStyle(GameButtonStyle(height: 56))
+                    .frame(maxWidth: 380)
+            }
+        } else if model.refused {
             LauncherScreen(model: screen, title: "Connect to Wi-Fi", message: refusedMessage) { EmptyView() }
         } else if localDevVPN {
             LauncherScreen(model: screen, title: "Turn on LocalDevVPN",
@@ -42,6 +51,13 @@ private struct VPNView: View {
         }
     }
 
+    private var airplaneMessage: String {
+        "This \(noun)'s developer services answer through a loopback VPN only on Wi-Fi, not over cellular data. "
+            + "Slashplayed runs your “Slashplayed Airplane On” shortcut for the second or two it needs, then "
+            + "“Slashplayed Airplane Off”.\n\nNo such shortcut? Make it in the Shortcuts app (see Settings > Cellular "
+            + "Data), or join a Wi-Fi network. The game starts by itself."
+    }
+
     // Airplane Mode takes cellular data away for the second or two the helper needs: the iPhone, 2026-11-14, with
     // the wait's next connect going through within a second, and the game signing in once it was off again. The
     // headset has no cellular data, so it only needs a Wi-Fi network joined.
@@ -59,10 +75,13 @@ private struct VPNView: View {
 }
 
 @_cdecl("sp_vpn_screen")
-public func vpnScreen(_ noun: NSString, _ localDevVPN: Bool, _ turnOn: @escaping @convention(block) () -> Void) -> UIViewController {
+public func vpnScreen(_ noun: NSString, _ localDevVPN: Bool, _ airplane: Bool,
+                      _ turnOn: @escaping @convention(block) () -> Void,
+                      _ airplaneOn: @escaping @convention(block) () -> Void) -> UIViewController {
     let screen = ScreenModel(), model = VPNModel()
     let host = LauncherHost(model: screen, view: VPNView(screen: screen, model: model, noun: noun as String,
-                                                        localDevVPN: localDevVPN, turnOn: turnOn))
+                                                        localDevVPN: localDevVPN, airplane: airplane,
+                                                        turnOn: turnOn, airplaneOn: airplaneOn))
     host.vpn = model
     return host
 }
@@ -72,12 +91,19 @@ public func vpnScreen(_ noun: NSString, _ localDevVPN: Bool, _ turnOn: @escaping
 private struct NetView: View {
     @ObservedObject var screen: ScreenModel
     let noun: String
+    let airplane: Bool
+    let airplaneOff: () -> Void
     let startAnyway: () -> Void
 
     var body: some View {
         LauncherScreen(model: screen, title: "Waiting for the Internet", message: message) {
             VStack(spacing: 20) {
                 ProgressView().controlSize(.large).tint(gold)
+                if airplane {
+                    Button("Turn Off Airplane Mode", action: airplaneOff)
+                        .buttonStyle(GameButtonStyle(height: 56))
+                        .frame(maxWidth: 380)
+                }
                 Button("Start Anyway", action: startAnyway).foregroundStyle(gold)
             }
         }
@@ -96,9 +122,11 @@ private struct NetView: View {
 }
 
 @_cdecl("sp_net_screen")
-public func netScreen(_ noun: NSString, _ startAnyway: @escaping @convention(block) () -> Void) -> UIViewController {
+public func netScreen(_ noun: NSString, _ airplane: Bool, _ airplaneOff: @escaping @convention(block) () -> Void,
+                      _ startAnyway: @escaping @convention(block) () -> Void) -> UIViewController {
     let screen = ScreenModel()
-    return LauncherHost(model: screen, view: NetView(screen: screen, noun: noun as String, startAnyway: startAnyway))
+    return LauncherHost(model: screen, view: NetView(screen: screen, noun: noun as String, airplane: airplane,
+                                                     airplaneOff: airplaneOff, startAnyway: startAnyway))
 }
 
 // Which state it shows. A change clears the status line, which spoke to the other one.

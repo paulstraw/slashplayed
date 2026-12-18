@@ -6,6 +6,14 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Start a game on cellular data without turning Airplane Mode on and off yourself: make two shortcuts
+  in the Shortcuts app, "Slashplayed Airplane On" and "Slashplayed Airplane Off", each with one Set
+  Airplane Mode action, and turn on Settings > Cellular Data > Airplane Mode Shortcuts. Slashplayed runs
+  the first while it prepares the game, and the second once it's done. Shortcuts opens for a moment
+  each time and comes back.
+
 ### Changed
 
 - Slashplayed no longer requires LocalDevVPN, which Apple took off the App Store. Any loopback VPN on
