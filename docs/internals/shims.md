@@ -21,7 +21,7 @@ The hand-written families:
 | Directory | Library | What it does |
 |---|---|---|
 | `shims/system/` | libSystem | The JIT prepare and alias ([Running the client](loading.md#executable-memory-under-txm)). Sandbox fixes: path redirection, shared memory, `SIGPIPE`. Tracing (`SP_SYSTEM_TRACE=1`). The device console log. |
-| `shims/appkit/` | AppKit | `spuikit.m` (the event loop coroutine), `spwindow.m` (screen, window, view geometry), `spevent.m` (input), `spimage.m` (bitmaps, images, cursors), `sphover.m` (look highlights), `spstats.m` (play-session stats), `sploading.m` (the loading screen until the client's first frame), `spclipboard.m` (the clipboard), `sptouchpad.m` (touchpad swipes). `spnotice.m`, built into the CoreFoundation shim: the client's data setup dialog (below). |
+| `shims/appkit/` | AppKit | `spuikit.m` (the event loop coroutine), `spwindow.m` (screen, window, view geometry), `spevent.m` (input), `spimage.m` (bitmaps, images, cursors), `sphover.m` (look highlights), `spstats.m` (play-session stats), `sploading.m` (the loading screen until the client's first frame), `spclipboard.m` (the clipboard), `sptouchpad.m` (touchpad swipes), `spvpad.m` (the on-screen controller). `spnotice.m`, built into the CoreFoundation shim: the client's data setup dialog (below). |
 | `shims/coregraphics/` | CoreGraphics | `spdisplay.m`: one display matching NSScreen; cursor association and warping for mouselook. |
 | `shims/audio/` | CoreAudio, AudioToolbox | A fake HAL device, the macOS HAL output unit mapped to RemoteIO, and no microphone. |
 | `shims/security/` | Security | The client's legacy CSSM crypto calls over CommonCrypto; Secure Transport logging; the bundled root certificates for the client's certificate query. |
@@ -247,6 +247,35 @@ and scroll events and `NSTextInputClient`), with no event taps. `spevent.m`:
   bindings (`sptouchpad.m`). The game's own touchpad cursor still moves. Controllers are polled from the
   event pump rather than given handlers, since an element has one handler slot and the client's own
   would be replaced.
+- **On-screen controller (iPhone and iPad).** With the start screen's Settings > Touch > On-Screen
+  Controller on (`sp_virtual_controller`: 1 the two thumbsticks, 2 also A, B, X, Y, 3 the left one only, 4 the left one
+  and a jump button; `SP_VIRTUAL_CONTROLLER` overrides it), `spvpad.m` connects a `GCVirtualController` once the scene window is key: the system draws
+  the elements over the game, and the client reads it as one more connected extended gamepad, through the
+  same GameController it reads a Bluetooth one with. Touches on the elements go to the controller; the rest
+  of the screen is unchanged. The launcher seeds `GamePadEnable 1` in Config.wtf when the file has no such
+  line (`virtual_controller_seed`), since Classic Era's gamepad mode is off until it's set. Not on visionOS.
+  The system places its buttons itself, so Left Stick and Jump's jump button is a view of `spvpad.m`'s own
+  over the game (`SPJumpButton`, in a layer that passes other touches through): it posts Space down while
+  a finger is on it and up when it lifts. Held still for a second it turns gold, and a drag then moves it
+  instead (Space goes up first); its center is kept as fractions of the view in `sp_jump_pos`.
+- **A finger turning the camera.** A finger's drag is the client's left-drag mouselook, and on a phone a
+  few things made it swing the camera, often to straight above the character (`spevent.m`, with the
+  controller's side in `spvpad.m`):
+  - The client's gamepad mode warps the cursor to the window's centre while a stick moves. A press away
+    from where the cursor was put made the client's mouselook take that whole distance as its first turn,
+    so a press that isn't frozen first brings the cursor to the finger with a move of no distance.
+  - While the cursor is frozen, a finger that lands takes over from where it lands (no turn from where the
+    last one lifted); a move longer than a quarter of the window's height between two touch events is
+    the mouse being handed over, not a turn; a turn is capped per touch event (2% of the window's height
+    for the first after a freeze, 5% after); and moves that arrive after a stall of over 70 ms (the game
+    loading, often the first turn after a login or a `/reload`) are dropped.
+  - With the controller on: a finger landing in the square around a stick, or anywhere while a stick moves
+    (not with the left stick only), taps but doesn't drag (`sp_vpad_guard`, a share of the screen's height,
+    0.5 by default; 0 turns it off); a new finger's first 0.12 s of movement isn't sent
+    (`sp_vpad_settle`).
+  - A finger turns faster than a mouse, since a phone's screen is short for a whole turn
+    (`sp_turn_speed`, 2 by default; `sp_pitch_speed`, 1.4), and a move mostly across tilts half as much,
+    since a thumb's sideways swipe rises as it goes.
 - **Clipboard.** `NSPasteboard` is the general pasteboard over `UIPasteboard`, text only
   (`spclipboard.m`); `NSPasteboardTypeString` and `NSPasteboardTypeFileURL` have macOS's values, so a
   file check answers no. Pasting another app's text shows iOS's Allow Paste prompt, once per copy,

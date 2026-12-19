@@ -281,6 +281,18 @@ static void skip_intro(NSString *flavor) {
     else if (agent) say(@"skip intro: Config.wtf already has the intro and narrator settings");
 }
 
+// With Settings > Touch > On-Screen Controller on (NSUserDefaults "sp_virtual_controller", spsettings.swift;
+// the AppKit shim's spvpad.m draws it), the game's gamepad mode is turned on: Classic Era's is off until
+// GamePadEnable is set. Only when Config.wtf has no GamePadEnable line, so a value the game or a person set
+// stays (turn it on in game with /console GamePadEnable 1 if it was set off).
+static void virtual_controller_seed(NSString *flavor) {
+    NSInteger mode = [NSUserDefaults.standardUserDefaults integerForKey:@"sp_virtual_controller"];
+    if (mode < 1 || mode > 4) return;
+    NSArray<NSString *> *added = config_seed(flavor, @[@[@"GamePadEnable", @"1"]]);
+    if (!added) say(@"on-screen controller: couldn't write Config.wtf");
+    else if (added.count) say(@"on-screen controller: set GamePadEnable in Config.wtf");
+}
+
 // The game folder's .flavor.info, which names its product (sp_flavor_info), as Battle.net and the companion
 // write it, every start before the client loads. Classic Era, TBC Anniversary, and MoP Classic are one client
 // (as are Retail and Forever), and it reads the file to know which game it is: without it, it read another
@@ -788,6 +800,7 @@ int main(int argc, char **argv) {
     game_region(flavor, choice);
     default_render_scale(flavor);
     skip_intro(flavor);
+    virtual_controller_seed(flavor);
     flavor_info(flavor);
     // The addons the app carries, into the game's folder before the client loads (sp_addons_place): SPMovie
     // everywhere, SPHover on the headset, SPKeyboard on the iPad and iPhone. The device's own copy, so a game it installed has them too.
