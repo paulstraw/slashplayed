@@ -444,11 +444,16 @@ shows the same message:
   can get around), and turning it off and on doesn't help. Join a Wi-Fi network, or turn on **Airplane
   Mode** for now: the game needs the VPN for only a second or two at the start, and Slashplayed then says
   when to turn it off (next). Either way the game starts by itself, with no need to close Slashplayed or
-  restart the device.
+  restart the device. With Settings > Cellular Data > Airplane Mode Shortcuts on, this screen is
+  **"Turning On Airplane Mode"** instead, and runs your "Slashplayed Airplane On" shortcut itself. If
+  Shortcuts says there's no such shortcut, make it (one Set Airplane Mode action, On), or tap **Turn On
+  Airplane Mode** to try again.
 - **"Waiting for the Internet"**: the game is ready to load, but the device isn't online, and the game
   signs in to Battle.net as it starts. Turn Airplane Mode off (or cellular data back on), or join a Wi-Fi
   network: the game starts by itself once the device is online. **Start Anyway** starts it without
-  waiting, for a network that reaches the game but not Blizzard's patch service.
+  waiting, for a network that reaches the game but not Blizzard's patch service. When Slashplayed turned
+  Airplane Mode on through your shortcut, it runs "Slashplayed Airplane Off" here by itself, and **Turn
+  Off Airplane Mode** runs it again.
 - **"couldn't reach this … 's developer services, though the loopback VPN is on"**: the tunnel didn't
   come up anyway. Check that the VPN sends 10.7.0.1 back to the device, turn it off and on again in its app, then close Slashplayed and open it again (or
   press **Retry Launch**).

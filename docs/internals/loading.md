@@ -118,7 +118,13 @@ tunnel comes up, its endpoint goes first. The port isn't fixed, so 49152 can als
 that isn't RemotePairing: a status request whose tunnel fails though the connect goes through searches
 once more before it gives up. The browse needs local network access (the app's `NSBonjourServices` lists
 the type); without it, only 49152 is tried. When no port answers, the screen says to join Wi-Fi or turn on
-Airplane Mode for now, and doesn't open LocalDevVPN; the same connects end the wait. Once the helper has
+Airplane Mode for now, and doesn't open LocalDevVPN; the same connects end the wait. With Settings >
+Cellular Data > Airplane Mode Shortcuts on (`sp_airplane_shortcuts`), it runs the person's Shortcut
+"Slashplayed Airplane On" instead, once by itself (only off Wi-Fi, after 3 s of refusals: a launch that
+starts with the VPN off sees refusals for a moment while it comes up; on Wi-Fi the screen shows a refusal only once it
+has lasted 3 s, as "Waiting for the VPN", never the Airplane Mode screen) and again from its button, through
+`shortcuts://x-callback-url/run-shortcut`, whose x-success opens `slashplayed://` again; the internet wait
+below runs "Slashplayed Airplane Off" the same way, by itself only when this launch ran "On". Once the helper has
 prepared the client's code and detached, the last step that needs the VPN without cellular data, and
 before any of the client's code runs, the launcher tries a TCP connect to the game's region's patch service
 (`<region>.version.battle.net:443`; `sp_net_wait`, which `sp_guest_main` calls): the game signs in to

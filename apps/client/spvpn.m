@@ -31,6 +31,8 @@
 #import <UIKit/UIKit.h>
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <os/lock.h>
@@ -156,8 +158,9 @@ UIViewController *sp_scene_root(void) {
 
 // ---- the screen (spvpnscreen.swift: only the screen; its button comes back here)
 
-UIViewController *sp_vpn_screen(NSString *noun, BOOL localDevVPN, void (^turnOn)(void));  // spvpnscreen.swift
-void sp_vpn_refused(UIViewController *screen, BOOL refused);  // spvpnscreen.swift
+UIViewController *sp_vpn_screen(NSString *noun, BOOL localDevVPN, BOOL airplane, void (^turnOn)(void),
+                                void (^airplaneOn)(void));  // spvpnscreen.swift
+void sp_vpn_refused(UIViewController *screen, BOOL refused, BOOL wifi);  // spvpnscreen.swift
 void sp_screen_status(UIViewController *screen, NSString *text);  // spstyle.swift
 
 static NSURL *enable_url(void) { return [NSURL URLWithString:@"localdevvpn://enable?scheme=slashplayed"]; }
@@ -175,6 +178,65 @@ static void turn_on(UIViewController *screen) {
     [UIApplication.sharedApplication openURL:enable_url() options:@{} completionHandler:^(BOOL ok) {
         say(ok ? @"opened LocalDevVPN to turn it on" : @"couldn't open LocalDevVPN");
         sp_screen_status(screen, ok ? @"Waiting for LocalDevVPN…" : @"Couldn't open LocalDevVPN. Open it and turn it on.");
+    }];
+}
+
+// ---- Airplane Mode, through Shortcuts (Settings > Cellular Data > Airplane Mode Shortcuts)
+//
+// On cellular data the developer services refuse through the VPN, and the launch needs Airplane Mode for the
+// second or two the helper takes. An app can't switch Airplane Mode, but a Shortcut's Set Airplane Mode action
+// can, and Shortcuts runs one by URL: shortcuts://x-callback-url/run-shortcut, whose x-success (and x-error,
+// x-cancel) opens slashplayed:// again, back to the app, as LocalDevVPN's enable does. The person makes the two
+// Shortcuts (spsettings.swift's footer names them). The refused wait runs "On" once by itself; the internet
+// wait after the helper's attach runs "Off", by itself only when this launch ran "On", so a person who turned
+// Airplane Mode on by hand isn't sent to Shortcuts. Both screens have a button for it too.
+//
+// "On" runs by itself only off Wi-Fi, and only once the connect has been refused for a few seconds. A launch
+// that starts with the VPN off, on Wi-Fi, sees refusals for a moment while LocalDevVPN comes up (and before
+// the port search has run), and that ran "On" on Wi-Fi, which only cut the device off (the iPhone,
+// 2026-12-20). Its button still runs it whenever the person taps it.
+static const double airplane_refused_for = 3;
+
+static NSString *const airplane_on_name = @"Slashplayed Airplane On";
+static NSString *const airplane_off_name = @"Slashplayed Airplane Off";
+static BOOL airplane_ours;  // this launch ran "On"
+
+// Whether the device is on Wi-Fi: en0, the Wi-Fi interface on an iPad and iPhone, up and running with an
+// IPv4 address (one it gets only once it has joined a network).
+static BOOL on_wifi(void) {
+    struct ifaddrs *list = NULL;
+    if (getifaddrs(&list) != 0) return NO;
+    BOOL wifi = NO;
+    for (struct ifaddrs *i = list; i && !wifi; i = i->ifa_next) {
+        if (!i->ifa_name || strcmp(i->ifa_name, "en0") != 0 || !i->ifa_addr) continue;
+        if (i->ifa_addr->sa_family != AF_INET) continue;
+        wifi = (i->ifa_flags & IFF_UP) && (i->ifa_flags & IFF_RUNNING);
+    }
+    freeifaddrs(list);
+    return wifi;
+}
+
+BOOL sp_airplane_shortcuts(void) {
+    return [NSUserDefaults.standardUserDefaults boolForKey:@"sp_airplane_shortcuts"];
+}
+
+static NSURL *shortcut_url(NSString *name) {
+    NSURLComponents *c = [NSURLComponents componentsWithString:@"shortcuts://x-callback-url/run-shortcut"];
+    c.queryItems = @[[NSURLQueryItem queryItemWithName:@"name" value:name],
+                     [NSURLQueryItem queryItemWithName:@"x-success" value:@"slashplayed://"],
+                     [NSURLQueryItem queryItemWithName:@"x-error" value:@"slashplayed://"],
+                     [NSURLQueryItem queryItemWithName:@"x-cancel" value:@"slashplayed://"]];
+    return c.URL;
+}
+
+static void run_airplane(UIViewController *screen, BOOL on, void (^log)(NSString *)) {
+    NSString *name = on ? airplane_on_name : airplane_off_name;
+    if (on) airplane_ours = YES;
+    sp_screen_status(screen, [NSString stringWithFormat:@"Running “%@”…", name]);
+    [UIApplication.sharedApplication openURL:shortcut_url(name) options:@{} completionHandler:^(BOOL ok) {
+        log(ok ? [NSString stringWithFormat:@"ran the shortcut \"%@\"", name]
+               : [NSString stringWithFormat:@"couldn't open Shortcuts for \"%@\"", name]);
+        sp_screen_status(screen, ok ? @"" : @"Couldn't open Shortcuts. Turn Airplane Mode on or off in Control Center.");
     }];
 }
 
@@ -199,10 +261,16 @@ NSString *sp_vpn_wait(void (^*pump)(double), NSString *noun) {
     *pump = ui;
     __block __weak UIViewController *weakScreen = nil;
     BOOL localDevVPN = has_localdevvpn();
-    UIViewController *screen = sp_vpn_screen(noun, localDevVPN, ^{ turn_on(weakScreen); });
+    BOOL airplane = sp_airplane_shortcuts();
+    UIViewController *screen = sp_vpn_screen(noun, localDevVPN, airplane, ^{ turn_on(weakScreen); },
+                                             ^{ run_airplane(weakScreen, YES, ^(NSString *s) { say(s); }); });
     weakScreen = screen;
     BOOL refused = err == ECONNREFUSED;
-    sp_vpn_refused(screen, refused);
+    double refusedAt = refused ? now() : 0;  // when the connects began being refused
+    // What the screen shows: a refusal on Wi-Fi only once it has lasted (it's mostly the VPN coming up), and
+    // then not the Airplane Mode screen (spvpnscreen.swift), which on Wi-Fi said it was turning it on.
+    BOOL wifi = on_wifi(), shown = refused && !wifi;
+    sp_vpn_refused(screen, shown, wifi);
     [root presentViewController:screen animated:NO completion:nil];
     // One line: the companion follows it (ClientLauncher.Marker.vpnOff).
     say([NSString stringWithFormat:@"waiting for the loopback VPN (LocalDevVPN %@)", localDevVPN ? @"installed" : @"not installed"]);
@@ -225,19 +293,37 @@ NSString *sp_vpn_wait(void (^*pump)(double), NSString *noun) {
         atomic_store(&last, 0);
     });
     double t = now();
-    BOOL opened = NO;
+    BOOL opened = NO, ranAirplane = NO, saidWifi = NO;
     for (int e; (e = atomic_load(&last));) {
         // The screen follows the connects: the VPN turned off or on while it waits.
         if ((e == ECONNREFUSED) != refused) {
             refused = !refused;
+            refusedAt = refused ? now() : 0;
             say([NSString stringWithFormat:@"%@: errno %d (%s)%@", sp_vpn_endpoints().firstObject, e, strerror(e),
                  refused ? @": the VPN is on, and this needs Wi-Fi (cellular data?)" : @""]);
-            sp_vpn_refused(screen, refused);
+        }
+        BOOL nowWifi = on_wifi(), show = refused && (!nowWifi || now() - refusedAt >= airplane_refused_for);
+        if (show != shown || nowWifi != wifi) {
+            shown = show;
+            wifi = nowWifi;
+            sp_vpn_refused(screen, shown, wifi);
         }
         // Once, by itself, and only when it's off: an openURL from an app that isn't active yet goes nowhere.
         if (localDevVPN && !opened && !refused && UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
             opened = YES;
             turn_on(screen);
+        }
+        // Cellular data: Airplane Mode, once by itself, when the person set up the Shortcuts. Not on Wi-Fi,
+        // and not for a refusal of a moment (above).
+        if (airplane && !ranAirplane && refused && now() - refusedAt >= airplane_refused_for
+            && UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
+            if (!wifi) {
+                ranAirplane = YES;
+                run_airplane(screen, YES, ^(NSString *s) { say(s); });
+            } else if (!saidWifi) {
+                saidWifi = YES;
+                say(@"refused on Wi-Fi: Airplane Mode isn't turned on by itself");
+            }
         }
         (*pump)(0.25);
     }
@@ -266,7 +352,8 @@ NSString *sp_vpn_wait(void (^*pump)(double), NSString *noun) {
 // loading screen) says to turn the network back on and waits, as long as it takes; its Start Anyway is for a
 // network that reaches the game but not that host.
 
-UIViewController *sp_net_screen(NSString *noun, void (^startAnyway)(void));  // spvpnscreen.swift
+UIViewController *sp_net_screen(NSString *noun, BOOL airplane, void (^airplaneOff)(void),
+                                void (^startAnyway)(void));  // spvpnscreen.swift
 NSString *sp_device_noun(void);  // spjit.m
 
 static void net_say(NSString *s) { sp_launch_say([@"net: " stringByAppendingString:s]); }
@@ -331,11 +418,23 @@ void sp_net_wait(void (^pump)(double), NSString *region) {
     }
     pump = ui;
     __block BOOL anyway = NO;
-    UIViewController *screen = sp_net_screen(sp_device_noun(), ^{ anyway = YES; });
+    BOOL airplane = sp_airplane_shortcuts();
+    __block __weak UIViewController *weakScreen = nil;
+    UIViewController *screen = sp_net_screen(sp_device_noun(), airplane,
+                                             ^{ run_airplane(weakScreen, NO, ^(NSString *s) { net_say(s); }); },
+                                             ^{ anyway = YES; });
+    weakScreen = screen;
     [root presentViewController:screen animated:NO completion:nil];
     net_say(@"waiting for the internet");
     NSString *logged = p;
+    BOOL ranAirplane = NO;
     while ((p = latest()) && !anyway) {
+        // Airplane Mode back off, once by itself, when this launch's VPN wait turned it on.
+        if (airplane && airplane_ours && !ranAirplane
+            && UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
+            ranAirplane = YES;
+            run_airplane(screen, NO, ^(NSString *s) { net_say(s); });
+        }
         // A new reason only, not every second's.
         if (p.length && ![p isEqual:logged]) net_say([NSString stringWithFormat:@"%@: %@", host, logged = p]);
         pump(0.25);

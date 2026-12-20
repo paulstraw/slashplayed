@@ -44,6 +44,17 @@ private func setChordRightFinger(_ right: Bool) {
     say("touch: click with " + (right ? "right" : "left") + " finger")
 }
 
+// Cellular Data > Airplane Mode Shortcuts' key, read by the launcher (spvpn.m's sp_airplane_shortcuts, which
+// has the same literal): on cellular data, the VPN wait runs the Shortcut "Slashplayed Airplane On", and the
+// internet wait after the helper's attach runs "Slashplayed Airplane Off", each once and from its button.
+private let airplaneShortcutsKey = "sp_airplane_shortcuts"
+
+private func setAirplaneShortcuts(_ on: Bool) {
+    if on { UserDefaults.standard.set(true, forKey: airplaneShortcutsKey) }
+    else { UserDefaults.standard.removeObject(forKey: airplaneShortcutsKey) }
+    say("cellular: airplane mode shortcuts " + (on ? "on" : "off"))
+}
+
 // The license files in the app's licenses/ (apps/client/build.sh, the companion's ClientAssembly), by name,
 // in this order; one this doesn't know comes last, under its file name.
 struct License: Hashable {
@@ -97,6 +108,7 @@ struct Snapshot {
     var signedUntil: Date?  // when the app stops opening, unless it's renewed (sp_profile_expiry)
     var scale = 0
     var chordRightFinger = false
+    var airplaneShortcuts = false
     var games: [Game] = []
     var version = "Unknown"
 }
@@ -138,6 +150,7 @@ final class Settings: ObservableObject {
         let scale = UserDefaults.standard.integer(forKey: scaleKey)
         s.scale = scale == 1 || scale == 2 ? scale : 0
         s.chordRightFinger = UserDefaults.standard.bool(forKey: chordRightFingerKey)
+        s.airplaneShortcuts = UserDefaults.standard.bool(forKey: airplaneShortcutsKey)
         s.games = flavors.map { flavor in
             var source: NSString?
             let version = sp_game_build(flavor, &source)?["Version"]
@@ -229,8 +242,10 @@ final class Settings: ObservableObject {
     // The drill's states: `settings` (the sheet as it opens), `signing`, `display`, `games`, and `about`
     // (scrolled to that section, or the first game's), `sign-in` (Sign In…'s screen), `sign-in-launch`
     // (the sign-in screen as a launch with no saved sign-in shows it, full screen; it saves nothing),
-    // `vpn`, `vpn-other`, `vpn-refused`, `pair`, and `pair-code` (the VPN wait's, with LocalDevVPN installed, as
-    // without it, and on cellular data, and the pairing screen's, the last asking for the code; they do nothing), `acknowledgements` (its
+    // `vpn`, `vpn-other`, `vpn-refused`, `vpn-airplane`, `net-airplane`, `pair`, and `pair-code` (the VPN
+    // wait's, with LocalDevVPN installed, as without it, on cellular data, and on cellular data with Airplane
+    // Mode Shortcuts on; the internet wait's with them on; and the pairing screen's, the last asking for the
+    // code; they do nothing), `acknowledgements` (its
     // page), `license-<file>` (one license's text, e.g. license-rust-std), and `alert-forget-signin`,
     // `apple-sign-in` (Sign In to Apple…'s screen: a real sign-in, as a tap's is), `apple-sign-in-code`,
     // `apple-sign-in-texts`, and `apple-sign-in-done` (its 2FA step, by device and by text with made-up
@@ -271,13 +286,19 @@ final class Settings: ObservableObject {
             "about": { self.scrollTo?("about") },
             "sign-in": { self.signIn() },
             "sign-in-launch": { self.presentDrill(signInScreen(sp_device_noun() as NSString, { _, _ in "A drill: nothing was saved." }, nil)) },
-            "vpn": { self.presentDrill(vpnScreen(sp_device_noun() as NSString, true, {})) },
-            "vpn-other": { self.presentDrill(vpnScreen(sp_device_noun() as NSString, false, {})) },
+            "vpn": { self.presentDrill(vpnScreen(sp_device_noun() as NSString, true, false, {}, {})) },
+            "vpn-other": { self.presentDrill(vpnScreen(sp_device_noun() as NSString, false, false, {}, {})) },
             "vpn-refused": {
-                let screen = vpnScreen(sp_device_noun() as NSString, false, {})
-                vpnRefused(screen, true)
+                let screen = vpnScreen(sp_device_noun() as NSString, false, false, {}, {})
+                vpnRefused(screen, true, false)
                 self.presentDrill(screen)
             },
+            "vpn-airplane": {
+                let screen = vpnScreen(sp_device_noun() as NSString, true, true, {}, {})
+                vpnRefused(screen, true, false)
+                self.presentDrill(screen)
+            },
+            "net-airplane": { self.presentDrill(netScreen(sp_device_noun() as NSString, true, {}, {})) },
             "pair": { self.presentDrill(pairScreen({ _ in "A drill: nothing was sent." }, {})) },
             "pair-code": {
                 let screen = pairScreen({ _ in "A drill: nothing was sent." }, {})
@@ -359,6 +380,7 @@ struct SettingsView: View {
                     display
                     #if !os(visionOS)
                     touch
+                    cellular
                     #endif
                     ForEach(settings.now.games, id: \.flavor) { game($0) }
                     about
@@ -499,6 +521,23 @@ struct SettingsView: View {
             Text("Touch")
         } footer: {
             Text("Press with two fingers together to right-click, or three to middle-click. The click is where the left or right finger is. Hold two fingers still for a moment, then lift them, for Copy, Paste, and Keyboard. With Accessibility Zoom on, three-finger presses lag.")
+        }
+    }
+    #endif
+
+    #if !os(visionOS)
+    // The developer services answer through a loopback VPN only on Wi-Fi (spvpn.m), so on cellular data the
+    // launch takes Airplane Mode for a second or two. Apps can't switch it, but Shortcuts' Set Airplane Mode
+    // can, and Shortcuts runs one by URL and comes back here (x-success).
+    private var cellular: some View {
+        Section {
+            Toggle("Airplane Mode Shortcuts", isOn: Binding(get: { settings.now.airplaneShortcuts },
+                                                            set: { setAirplaneShortcuts($0); settings.reload() }))
+                .id("cellular")
+        } header: {
+            Text("Cellular Data")
+        } footer: {
+            Text("Start a game on cellular data without turning Airplane Mode on and off yourself. In the Shortcuts app, make two shortcuts, each with one Set Airplane Mode action: “Slashplayed Airplane On”, set to On, and “Slashplayed Airplane Off”, set to Off. When a game starts on cellular data, Slashplayed runs the first, prepares the game, then runs the second. Shortcuts opens for a moment each time and comes back here.")
         }
     }
     #endif
