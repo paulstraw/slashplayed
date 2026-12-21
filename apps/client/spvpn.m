@@ -263,13 +263,17 @@ static void set_pref(NSString *key, BOOL on) {
 }
 
 // The interfaces of the VPNs connected now. An app can't list another app's VPN configurations, so this looks at
-// the device's interfaces: a connected VPN's tunnel interface (utun, ipsec, ppp, tap, tun) is up with a tunnel
-// address, IPv4 or an IPv6 one outside fe80::/10, while the utuns iOS keeps up for itself carry one IPv6
-// link-local address each. IPv6 counts since Tailscale's utun on the headset had two IPv6 addresses and no IPv4
-// (visionOS 27.2, 2026-12-21). Each name says which family made it count ("utun4 ipv6"), for the drill's log.
-// The system proxy settings' per-interface (__SCOPED__) entries are added too. They alone missed WireGuard's
-// connected tunnel on the headset (visionOS 27.2, 2026-12-21: no utun listed), so they can't be the only check.
-// Slashplayed's own shows here too while it's up: callers ask only when it isn't.
+// the device's interfaces: a connected VPN's tunnel interface (utun, ipsec, ppp, tap, tun) up with an IPv4
+// address, its tunnel address. IPv6 doesn't count: the utuns iOS keeps up for itself carry fe80 ones, and the
+// Mac's developer connection (CoreDevice over the network) is a utun with a ULA that changes each session, so
+// any device a Mac's devicectl or Xcode talked to would see a VPN on every launch (headset, visionOS 27.2,
+// 2026-12-21). The system proxy settings' per-interface (__SCOPED__) entries are added too.
+//
+// A blind spot, not a bug to fix here: some VPNs show nowhere. On the headset, Tailscale's tunnel, connected,
+// showed in neither getifaddrs nor __SCOPED__ (only en0); WireGuard's showed as a utun with IPv4. A VPN this
+// misses is turned off when Slashplayed's own starts, which the person can undo with Use Another VPN.
+// Slashplayed's own shows here too while it's up: callers ask only when it isn't. Each name says what made it
+// count ("utun5 ipv4", "utun3 proxy"), for the drill's log.
 NSArray<NSString *> *sp_vpn_others(void) {
     NSArray *prefixes = @[@"utun", @"ipsec", @"ppp", @"tap", @"tun"];
     BOOL (^tunnel)(NSString *) = ^BOOL(NSString *name) {
@@ -281,12 +285,7 @@ NSArray<NSString *> *sp_vpn_others(void) {
     if (getifaddrs(&list) == 0) {
         for (struct ifaddrs *i = list; i; i = i->ifa_next) {
             if (!i->ifa_addr || !(i->ifa_flags & IFF_UP) || !tunnel(@(i->ifa_name))) continue;
-            NSString *family = nil;
-            if (i->ifa_addr->sa_family == AF_INET) family = @"ipv4";
-            else if (i->ifa_addr->sa_family == AF_INET6) {
-                const struct in6_addr *a6 = &((struct sockaddr_in6 *)i->ifa_addr)->sin6_addr;
-                if (!IN6_IS_ADDR_LINKLOCAL(a6) && !IN6_IS_ADDR_LOOPBACK(a6)) family = @"ipv6";
-            }
+            NSString *family = i->ifa_addr->sa_family == AF_INET ? @"ipv4" : nil;
             if (family) [found addObject:[NSString stringWithFormat:@"%s %@", i->ifa_name, family]];
         }
         freeifaddrs(list);

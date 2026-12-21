@@ -152,11 +152,13 @@ Extensions capability"), so a free team's app has neither the extension nor the 
 
 It never replaces another VPN by itself. When the connect fails, `spvpn.m` first reads its own
 configuration's status and which VPNs are connected (`sp_vpn_others`, since an app can't list another app's VPN
-configurations: each `utun`, `ipsec`, `ppp`, `tap`, or `tun` interface that's up with a tunnel address, IPv4 or
-IPv6 outside `fe80::/10` (Tailscale's on the headset had IPv6 only), while the utuns iOS keeps for itself have
-one IPv6 link-local address each; and the system proxy
-settings' per-interface `__SCOPED__` entries, which alone missed WireGuard's connected tunnel on the headset;
-Slashplayed's own shows too while it's up, so they're read only when it isn't). Another VPN on may be the
+configurations: each `utun`, `ipsec`, `ppp`, `tap`, or `tun` interface that's up with an IPv4 address, its
+tunnel address, and the system proxy settings' per-interface `__SCOPED__` entries, which alone missed
+WireGuard's connected tunnel on the headset; Slashplayed's own shows too while it's up, so they're read only
+when it isn't). IPv6 addresses don't count: the Mac's developer connection (CoreDevice over the network) is a
+utun with a ULA that changes each session, so it would look like a VPN on every launch. Some VPNs show
+nowhere: on the headset, a connected Tailscale was in neither list, so Slashplayed's own still replaces it
+(the person's way back is **Use Another VPN**, which is remembered). Another VPN on may be the
 loopback, still starting: on the headset the first connect timed out while WireGuard's tunnel was handshaking
 with the reflector, and the game loaded through it 2 s later. So the wait tries the connect for up to 8 s
 more before it asks anything. Which way the wait goes:
@@ -188,8 +190,8 @@ has the launcher act as a free team's app. The tunnel stays on after the game st
 
 On the iPhone 13 Pro (iOS 27.2.1), the configuration added and allowed, the tunnel connected in 0.1 to 0.5
 s, and the helper's RemotePairing tunnel came up through it in 0.25 s and attached and prepared the client
-as through LocalDevVPN. Cellular data, the headset, the other-VPN check (`sp_vpn_others`) on a device, and
-the retry are untested.
+as through LocalDevVPN. On the headset, `sp_vpn_others` found WireGuard (`utun5`, IPv4), found nothing with
+no VPN on, and missed Tailscale. Cellular data and the retry are untested.
 
 ### The WireGuard loopback
 
