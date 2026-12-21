@@ -189,8 +189,11 @@ has the launcher act as a free team's app. The tunnel stays on after the game st
 
 On the iPhone 13 Pro (iOS 27.2.1), the configuration added and allowed, the tunnel connected in 0.1 to 0.5
 s, and the helper's RemotePairing tunnel came up through it in 0.25 s and attached and prepared the client
-as through LocalDevVPN. On the headset, `sp_vpn_others` found WireGuard (`utun5`, IPv4), found nothing with
-no VPN on, and found Tailscale (a utun with IPv4, and in `__SCOPED__`) once it had finished connecting. Cellular data and the retry are untested.
+as through LocalDevVPN. On the Vision Pro (visionOS 27.2), `sp_vpn_others` found
+WireGuard (`utun5`, IPv4) and Tailscale (a utun with IPv4, and in `__SCOPED__`, once it had finished
+connecting), and nothing with no VPN on. The choice screen, Keep Mine, and Don't Allow were remembered as
+above, the tunnel connected in 0.27 s the first time and 0.15 s with no screen later, and the headset's
+pairing went through it (`pair-setup through 10.7.0.1`). Cellular data and the retry are untested.
 
 ### The WireGuard loopback
 
