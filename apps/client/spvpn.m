@@ -262,19 +262,33 @@ static void set_pref(NSString *key, BOOL on) {
     else [NSUserDefaults.standardUserDefaults removeObjectForKey:key];
 }
 
-// The interfaces of the VPNs connected now, from the system proxy settings' per-interface (__SCOPED__) entries:
-// each connected VPN has one for its tunnel interface (utun, ipsec, ppp, tap, tun). An app can't list another
-// app's VPN configurations, so this is how it sees one is on. Slashplayed's own shows here too while it's up:
-// callers ask only when it isn't.
+// The interfaces of the VPNs connected now. An app can't list another app's VPN configurations, so this looks at
+// the device's interfaces: a connected VPN's tunnel interface (utun, ipsec, ppp, tap, tun) is up with an IPv4
+// address, its tunnel address, while the utuns iOS keeps up for itself carry IPv6 link-local addresses only.
+// The system proxy settings' per-interface (__SCOPED__) entries are added too. They alone missed WireGuard's
+// connected tunnel on the headset (visionOS 27.2, 2026-12-21: no utun listed), so they can't be the only check.
+// Slashplayed's own shows here too while it's up: callers ask only when it isn't.
 NSArray<NSString *> *sp_vpn_others(void) {
+    NSArray *prefixes = @[@"utun", @"ipsec", @"ppp", @"tap", @"tun"];
+    BOOL (^tunnel)(NSString *) = ^BOOL(NSString *name) {
+        for (NSString *prefix in prefixes) if ([name hasPrefix:prefix]) return YES;
+        return NO;
+    };
+    NSMutableSet *found = [NSMutableSet set];
+    struct ifaddrs *list = NULL;
+    if (getifaddrs(&list) == 0) {
+        for (struct ifaddrs *i = list; i; i = i->ifa_next) {
+            if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || !(i->ifa_flags & IFF_UP)) continue;
+            NSString *name = @(i->ifa_name);
+            if (tunnel(name)) [found addObject:name];
+        }
+        freeifaddrs(list);
+    }
     NSDictionary *settings = CFBridgingRelease(CFNetworkCopySystemProxySettings());
     NSDictionary *scoped = settings[@"__SCOPED__"];
-    NSMutableArray *found = [NSMutableArray array];
-    if (![scoped isKindOfClass:NSDictionary.class]) return found;
-    for (NSString *name in scoped)
-        for (NSString *prefix in @[@"utun", @"ipsec", @"ppp", @"tap", @"tun"])
-            if ([name hasPrefix:prefix]) { [found addObject:name]; break; }
-    return [found sortedArrayUsingSelector:@selector(compare:)];
+    if ([scoped isKindOfClass:NSDictionary.class])
+        for (NSString *name in scoped) if (tunnel(name)) [found addObject:name];
+    return [found.allObjects sortedArrayUsingSelector:@selector(compare:)];
 }
 
 // Whether this app has its own tunnel. $SP_VPN_NO_TUNNEL=1 (run.sh passes it) answers no in an app that has it,
@@ -462,6 +476,29 @@ NSString *sp_vpn_wait(void (^*pump)(double), NSString *noun) {
              others.count ? [others componentsJoinedByString:@", "] : @"none", pref(mine_key) ? @"; the person chose their own" : @"",
              pref(declined_key) ? @"; they didn't allow Slashplayed's" : @""]);
         mode = ownUp ? MODE_OWN : pref(mine_key) ? MODE_ANY : others.count ? MODE_CHOICE : MODE_OWN;
+        // Another VPN on may be the loopback, only not answering yet: on the headset WireGuard's tunnel was
+        // still handshaking with the reflector (spwg.swift) when the first connect timed out, and the game
+        // loaded through it 2 s later. So it gets a few more seconds before the person is asked anything.
+        if (others.count && mode != MODE_OWN && err != ECONNREFUSED) {
+            static atomic_int late;
+            static atomic_bool over;
+            atomic_store(&late, err);
+            atomic_store(&over, NO);
+            double t = now();
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                for (int e; !atomic_load(&over) && now() - t < 8; usleep(250000))
+                    if (!(e = sp_vpn_errno()) || e == ECONNREFUSED) { atomic_store(&late, e); break; }
+                atomic_store(&over, YES);
+            });
+            while (!atomic_load(&over)) (*pump)(0.05);
+            int e = atomic_load(&late);
+            if (!e) {
+                say([NSString stringWithFormat:@"the loopback VPN answered after %.1f s more", now() - t]);
+                return nil;
+            }
+            if (e == ECONNREFUSED && search(*pump) && !sp_vpn_errno()) return nil;
+            err = e;
+        }
         if (mode == MODE_OWN && err != ECONNREFUSED && (ownUp || !pref(declined_key))) {
             double t = now();
             own_on();

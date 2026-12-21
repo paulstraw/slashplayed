@@ -151,10 +151,14 @@ Extensions capability"), so a free team's app has neither the extension nor the 
 ([The Mac companion](companion.md#entitlements-and-free-teams)) and waits for another loopback VPN as above.
 
 It never replaces another VPN by itself. When the connect fails, `spvpn.m` first reads its own
-configuration's status and which VPNs are connected (`sp_vpn_others`: the system proxy settings' per-interface
-`__SCOPED__` entries, one for each connected VPN's `utun`, `ipsec`, `ppp`, `tap`, or `tun` interface, since an
-app can't list another app's VPN configurations; Slashplayed's own shows there too while it's up, so they're
-read only when it isn't). Which way the wait goes:
+configuration's status and which VPNs are connected (`sp_vpn_others`, since an app can't list another app's VPN
+configurations: each `utun`, `ipsec`, `ppp`, `tap`, or `tun` interface that's up with an IPv4 address, its
+tunnel address, while the utuns iOS keeps for itself have IPv6 link-local ones only; and the system proxy
+settings' per-interface `__SCOPED__` entries, which alone missed WireGuard's connected tunnel on the headset;
+Slashplayed's own shows too while it's up, so they're read only when it isn't). Another VPN on may be the
+loopback, still starting: on the headset the first connect timed out while WireGuard's tunnel was handshaking
+with the reflector, and the game loaded through it 2 s later. So the wait tries the connect for up to 8 s
+more before it asks anything. Which way the wait goes:
 
 - **Slashplayed's own on, or no other VPN on**: the launcher turns its own on (below), with no screen unless it
   has to ask or the start fails.
