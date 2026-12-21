@@ -152,8 +152,9 @@ Extensions capability"), so a free team's app has neither the extension nor the 
 
 It never replaces another VPN by itself. When the connect fails, `spvpn.m` first reads its own
 configuration's status and which VPNs are connected (`sp_vpn_others`, since an app can't list another app's VPN
-configurations: each `utun`, `ipsec`, `ppp`, `tap`, or `tun` interface that's up with an IPv4 address, its
-tunnel address, while the utuns iOS keeps for itself have IPv6 link-local ones only; and the system proxy
+configurations: each `utun`, `ipsec`, `ppp`, `tap`, or `tun` interface that's up with a tunnel address, IPv4 or
+IPv6 outside `fe80::/10` (Tailscale's on the headset had IPv6 only), while the utuns iOS keeps for itself have
+one IPv6 link-local address each; and the system proxy
 settings' per-interface `__SCOPED__` entries, which alone missed WireGuard's connected tunnel on the headset;
 Slashplayed's own shows too while it's up, so they're read only when it isn't). Another VPN on may be the
 loopback, still starting: on the headset the first connect timed out while WireGuard's tunnel was handshaking

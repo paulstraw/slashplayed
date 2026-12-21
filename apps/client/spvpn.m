@@ -263,8 +263,10 @@ static void set_pref(NSString *key, BOOL on) {
 }
 
 // The interfaces of the VPNs connected now. An app can't list another app's VPN configurations, so this looks at
-// the device's interfaces: a connected VPN's tunnel interface (utun, ipsec, ppp, tap, tun) is up with an IPv4
-// address, its tunnel address, while the utuns iOS keeps up for itself carry IPv6 link-local addresses only.
+// the device's interfaces: a connected VPN's tunnel interface (utun, ipsec, ppp, tap, tun) is up with a tunnel
+// address, IPv4 or an IPv6 one outside fe80::/10, while the utuns iOS keeps up for itself carry one IPv6
+// link-local address each. IPv6 counts since Tailscale's utun on the headset had two IPv6 addresses and no IPv4
+// (visionOS 27.2, 2026-12-21). Each name says which family made it count ("utun4 ipv6"), for the drill's log.
 // The system proxy settings' per-interface (__SCOPED__) entries are added too. They alone missed WireGuard's
 // connected tunnel on the headset (visionOS 27.2, 2026-12-21: no utun listed), so they can't be the only check.
 // Slashplayed's own shows here too while it's up: callers ask only when it isn't.
@@ -278,16 +280,21 @@ NSArray<NSString *> *sp_vpn_others(void) {
     struct ifaddrs *list = NULL;
     if (getifaddrs(&list) == 0) {
         for (struct ifaddrs *i = list; i; i = i->ifa_next) {
-            if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || !(i->ifa_flags & IFF_UP)) continue;
-            NSString *name = @(i->ifa_name);
-            if (tunnel(name)) [found addObject:name];
+            if (!i->ifa_addr || !(i->ifa_flags & IFF_UP) || !tunnel(@(i->ifa_name))) continue;
+            NSString *family = nil;
+            if (i->ifa_addr->sa_family == AF_INET) family = @"ipv4";
+            else if (i->ifa_addr->sa_family == AF_INET6) {
+                const struct in6_addr *a6 = &((struct sockaddr_in6 *)i->ifa_addr)->sin6_addr;
+                if (!IN6_IS_ADDR_LINKLOCAL(a6) && !IN6_IS_ADDR_LOOPBACK(a6)) family = @"ipv6";
+            }
+            if (family) [found addObject:[NSString stringWithFormat:@"%s %@", i->ifa_name, family]];
         }
         freeifaddrs(list);
     }
     NSDictionary *settings = CFBridgingRelease(CFNetworkCopySystemProxySettings());
     NSDictionary *scoped = settings[@"__SCOPED__"];
     if ([scoped isKindOfClass:NSDictionary.class])
-        for (NSString *name in scoped) if (tunnel(name)) [found addObject:name];
+        for (NSString *name in scoped) if (tunnel(name)) [found addObject:[name stringByAppendingString:@" proxy"]];
     return [found.allObjects sortedArrayUsingSelector:@selector(compare:)];
 }
 
