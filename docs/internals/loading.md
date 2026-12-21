@@ -182,12 +182,16 @@ What it can't do: WireGuard has no URL scheme, so Slashplayed can't turn it on, 
 turns it on in WireGuard, in Settings > VPN, from Control Center, or with a Shortcuts "Set VPN" action, or
 has WireGuard's On-Demand Activation bring it up on Wi-Fi. WireGuard pauses its tunnel with no network at
 all (wireguard-apple's `WireGuardAdapter`: "Connectivity offline, pausing backend"), so the Airplane Mode way
-past cellular data doesn't work through it, and the refused screen says to join Wi-Fi instead. iOS runs one
-VPN at a time, so the tunnel can't be on alongside another VPN. Tested on the Mac only: wireguard-go (the
-engine the WireGuard app runs) in userspace against the reflector carried TCP to `10.7.0.1` both ways,
-echoes of 0.2 to 1 MB with the reflector started before or after the tunnel, across reflector
-restarts (the launcher's and the helper's taking turns), and past a 120 s rekey; not yet
-with the WireGuard app on a device.
+past cellular data doesn't work through it, and the refused screen says to join Wi-Fi instead. Paused, the
+tunnel still shows Connected in Settings, but a connect through it times out as if it were off, so on a
+device with the WireGuard tunnel a timeout while it has no address but link-local on Wi-Fi or cellular (`spvpn.m`'s
+`offline`) shows the Wi-Fi state too, not "Turn on WireGuard". iOS runs one
+VPN at a time, so the tunnel can't be on alongside another VPN. On an iPhone 16 Pro (iOS 27, 2026-12-21)
+with the WireGuard app: the share, the wait ending by itself once the tunnel was on (status, prepare of 2,832
+pages, attach), Exit Game's relaunch, "Turn on WireGuard" with the tunnel off, "Connect to Wi-Fi" on cellular
+and the game starting once Wi-Fi was back, and On-Demand Activation. On the Mac, wireguard-go (the engine the
+WireGuard app runs) in userspace against the reflector carried TCP to `10.7.0.1` both ways, across reflector
+restarts and past a 120 s rekey.
 
 An app that a debugger already holds (StikDebug launched it) skips the helper. When the device no longer
 accepts the record (the status reply says `rejected`: the tunnel's pair-verify failed and idevice asked

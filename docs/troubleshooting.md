@@ -445,14 +445,15 @@ shows the same message:
 - **"Turn on WireGuard"**: the device has Slashplayed's WireGuard tunnel, and it's off. Slashplayed
   can't turn WireGuard on: turn the **Slashplayed** tunnel on in WireGuard, in Settings > VPN, from
   Control Center, or with a Shortcuts **Set VPN** action, and come back. If the tunnel is gone from
-  WireGuard, tap **Add Slashplayed to WireGuard Again**. If it's on and the screen stays, turn it off and
+  WireGuard, tap **Add to WireGuard Again**. If it's on and the screen stays, turn it off and
   on again in WireGuard, then **Retry Launch**.
 - **"Connect to Wi-Fi"**: the VPN is on, but the device's developer services don't answer through
   it. That's cellular data: they answer through a loopback VPN only on Wi-Fi (an Apple limit no VPN app
   can get around), and turning it off and on doesn't help. Join a Wi-Fi network, or turn on **Airplane
   Mode** for now: the game needs the VPN for only a second or two at the start, and Slashplayed then says
   when to turn it off (next). Either way the game starts by itself, with no need to close Slashplayed or
-  restart the device. With WireGuard, only Wi-Fi works: WireGuard turns itself off with no network.
+  restart the device. With WireGuard, only Wi-Fi works: WireGuard pauses its tunnel with no network, so in Airplane Mode
+  this screen shows even though Settings says WireGuard is Connected.
 - **"Waiting for the Internet"**: the game is ready to load, but the device isn't online, and the game
   signs in to Battle.net as it starts. Turn Airplane Mode off (or cellular data back on), or join a Wi-Fi
   network: the game starts by itself once the device is online. **Start Anyway** starts it without

@@ -61,8 +61,9 @@ From then on the screen says **Turn on WireGuard** when it's off. What to know:
   another VPN is off.
 - **Wi-Fi only, and no Airplane Mode way around it.** As with any loopback VPN, the device's developer
   services answer only on Wi-Fi. WireGuard also turns itself off with no network at all, so on cellular
-  data, join a Wi-Fi network: Airplane Mode won't do.
-- **Deleted the tunnel in WireGuard?** Tap **Add Slashplayed to WireGuard Again** on the same screen.
+  data, join a Wi-Fi network: Airplane Mode won't do, and in Airplane Mode the screen says **Connect to
+  Wi-Fi** though Settings shows WireGuard as Connected.
+- **Deleted the tunnel in WireGuard?** Tap **Add to WireGuard Again** on the **Turn on WireGuard** screen.
 
 ## Signing in
 

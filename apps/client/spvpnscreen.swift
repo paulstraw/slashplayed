@@ -37,17 +37,18 @@ private struct VPNView: View {
                     .frame(maxWidth: 380)
             }
         } else if model.wireguardSetUp {
-            // No button that turns it on: WireGuard takes no URL. The share again is for a tunnel deleted in WireGuard.
+            // No button that turns it on: WireGuard takes no URL. The share again is for a tunnel deleted in WireGuard,
+            // the screen's one button, so styled as one (on the iPhone, plain gold text didn't read as a button).
             LauncherScreen(model: screen, title: "Turn on WireGuard", message: wireguardMessage) {
-                Button("Add Slashplayed to WireGuard Again", action: share).foregroundStyle(gold)
+                Button("Add to WireGuard Again", action: share)
+                    .buttonStyle(GameButtonStyle(height: 56))
+                    .frame(maxWidth: 380)
             }
         } else {
             LauncherScreen(model: screen, title: "Turn on your loopback VPN",
-                           message: "Slashplayed prepares the game through a loopback VPN, one that sends 10.7.0.1 back to this "
-                               + "\(noun), and none is on.\n\nWith WireGuard (free on the App Store): add Slashplayed's tunnel "
-                               + "to it, turn it on, and come back here. With another loopback VPN, turn it on in its app. "
-                               + "Either way, the game starts by itself.\n\nHad LocalDevVPN before? Redownload it from your "
-                               + "App Store purchases.") {
+                           message: "Slashplayed prepares the game through a loopback VPN, and none is on.\n\nGet WireGuard, "
+                               + "free on the App Store, add Slashplayed to it, and turn it on. Or turn on your own loopback "
+                               + "VPN. The game then starts by itself.") {
                 Button("Add Slashplayed to WireGuard", action: share)
                     .buttonStyle(GameButtonStyle(height: 56))
                     .frame(maxWidth: 380)
@@ -65,13 +66,12 @@ private struct VPNView: View {
     // only WireGuard's own switch.
     private var wireguardMessage: String {
         #if os(visionOS)
-        "Slashplayed prepares the game through WireGuard's Slashplayed tunnel, and it's off. Slashplayed can't turn "
-            + "WireGuard on: turn the tunnel on in WireGuard, then come back here. The game starts by itself."
+        "WireGuard's Slashplayed tunnel is off, and Slashplayed can't turn it on. Turn it on in WireGuard, then come "
+            + "back: the game starts by itself."
         #else
-        "Slashplayed prepares the game through WireGuard's Slashplayed tunnel, and it's off. Slashplayed can't turn "
-            + "WireGuard on: turn the tunnel on in WireGuard, in Settings > VPN, from Control Center, or with a Shortcuts "
-            + "Set VPN action, then come back here. The game starts by itself.\n\nTo have it come on by itself, edit "
-            + "the tunnel in WireGuard and turn on On-Demand Activation for Wi-Fi."
+        "WireGuard's Slashplayed tunnel is off, and Slashplayed can't turn it on. Turn it on in WireGuard, Settings > "
+            + "VPN, Control Center, or a Shortcuts Set VPN action, then come back: the game starts by itself.\n\nFor it "
+            + "to come on by itself, turn on On-Demand Activation for Wi-Fi in WireGuard."
         #endif
     }
 
@@ -82,9 +82,8 @@ private struct VPNView: View {
     // Airplane Mode with Wi-Fi off takes the loopback away too, and only a Wi-Fi network will do.
     private var refusedMessage: String {
         if model.wireguardOn {
-            return "WireGuard is on, but this \(noun)'s developer services don't answer through it. They answer through "
-                + "a loopback VPN only on a Wi-Fi network, and WireGuard pauses itself with no network at all, so "
-                + "Airplane Mode won't do.\n\nJoin a Wi-Fi network, and the game starts by itself."
+            return "This \(noun)'s developer services answer through WireGuard only on Wi-Fi, and WireGuard pauses with "
+                + "no network, so Airplane Mode won't help.\n\nJoin a Wi-Fi network, and the game starts by itself."
         }
         let vpn = localDevVPN ? "LocalDevVPN" : "Your VPN"
         #if os(visionOS)
