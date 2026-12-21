@@ -61,7 +61,11 @@ Network Extensions with no request to Apple. A free Personal Team can't have `ex
 (Apple refuses the profile) or Network Extensions ("Personal development teams … do not support the Network
 Extensions capability"), so the companion leaves both out for one (`Signing.freeTeamDropped`) and builds
 its app without the tunnel, which then waits for another loopback VPN;
-`increased-memory-limit` alone runs every flavor, Retail included. The stub's profile request names all
+`increased-memory-limit` alone runs every flavor, Retail included. A paid team whose profile request with
+Network Extensions fails anyway, for the app or the tunnel's App ID, in the way that only says it couldn't
+make a profile (`Signing.mayGoWithoutTunnel`), gets its app built again without the tunnel, as a free team's;
+the team is remembered (`teamsWithoutTunnel`), so the build's record of what it left out matches, and the next
+new build asks again. Onboarding's team checks do the same. The stub's profile request names all
 three, and each extension's leaves out what it doesn't use (`helperDropped`, `tunnelDropped`). A free team's profile lasts 7 days,
 and the companion re-signs within two days of that. A device set up by `slashplayed-companion`, or one
 signed in to Apple in the launcher, renews its own profiles instead ([Renewing the app's

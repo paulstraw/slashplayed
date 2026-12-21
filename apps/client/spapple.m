@@ -228,13 +228,16 @@ NSDictionary *sp_apple_profiles(NSString *team, NSString *app, NSString **proble
     NSData *a = [[NSData alloc] initWithBase64EncodedString:reply[@"app"] ?: @"" options:0];
     NSData *h = [[NSData alloc] initWithBase64EncodedString:reply[@"helper"] ?: @"" options:0];
     NSData *tu = has_tunnel_appex() ? [[NSData alloc] initWithBase64EncodedString:reply[@"tunnel"] ?: @"" options:0] : nil;
-    if (!a.length || !h.length || (has_tunnel_appex() && !tu.length)) {
+    if (!a.length || !h.length) {
         *problem = @"Apple's reply had no profile";
         return nil;
     }
     NSArray *remade = [reply[@"remade"] isKindOfClass:NSArray.class] ? reply[@"remade"] : @[];
     NSMutableDictionary *got = [@{@"app": a, @"helper": h, @"remade": remade} mutableCopy];
-    if (tu) got[@"tunnel"] = tu;
+    // Without the tunnel's, the others are renewed all the same (spapple's "tunnel_problem" says why).
+    if (tu.length) got[@"tunnel"] = tu;
+    else if (has_tunnel_appex())
+        got[@"tunnel_problem"] = [reply[@"tunnel_problem"] isKindOfClass:NSString.class] ? reply[@"tunnel_problem"] : @"no reason given";
     if (unsaved) got[@"unsaved"] = unsaved;
     return got;
 }
@@ -533,6 +536,7 @@ void sp_profiles_renew(void (^pump)(double)) {
     say([NSString stringWithFormat:@"Apple's profiles in %.2f s%@", CFAbsoluteTimeGetCurrent() - t,
          [got[@"remade"] count] ? [NSString stringWithFormat:@", after making %lu lapsed App ID(s) again", (unsigned long)[got[@"remade"] count]] : @""]);
     if (got[@"unsaved"]) say([got[@"unsaved"] stringByAppendingString:@"; installing the profiles anyway"]);
+    if (got[@"tunnel_problem"]) say([NSString stringWithFormat:@"no renewed profile for the app's VPN (%@); renewing the others", got[@"tunnel_problem"]]);
     NSString *problem = nil;
     NSArray *which = got[@"tunnel"] ? @[@"app", @"helper", @"tunnel"] : @[@"app", @"helper"];
     NSMutableArray *install = [NSMutableArray array];

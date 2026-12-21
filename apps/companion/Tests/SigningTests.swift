@@ -284,6 +284,16 @@ final class SigningTests: XCTestCase {
         XCTAssertFalse(Signing.hasTunnel(dropped: Signing.dropped(for: Self.free)))
         XCTAssertEqual(Signing.dropped(for: Self.paid), [])
         XCTAssertTrue(Signing.hasTunnel(dropped: Signing.dropped(for: Self.paid)))
+        // A paid team Apple refused it: its build went without the tunnel, which is what that build's record
+        // (isComplete) compares against, for that team only, while a new build still asks for it (wanted).
+        let saved = UserDefaults.standard.object(forKey: Signing.noTunnelKey)
+        defer { UserDefaults.standard.set(saved, forKey: Signing.noTunnelKey) }
+        Signing.setWithoutTunnel(Self.paid.id, true)
+        XCTAssertEqual(Signing.dropped(for: Self.paid), ["com.apple.developer.networking.networkextension"])
+        XCTAssertEqual(Signing.dropped(for: Self.paid2), [])
+        XCTAssertEqual(Signing.wanted(for: Self.paid), [])
+        Signing.setWithoutTunnel(Self.paid.id, false)
+        XCTAssertEqual(Signing.dropped(for: Self.paid), [])
     }
 
     /// A profile's UUID and expiry, from the plist inside its CMS envelope (made-up bytes around one here).

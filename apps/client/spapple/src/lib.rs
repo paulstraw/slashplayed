@@ -6,7 +6,8 @@
 //   "profiles": with the Apple token the device keeps ("token": what spapple.m stores), downloads the
 //     team provisioning profiles of the App IDs "app" and "helper" on team "team", and "tunnel" when it's given
 //     (a paid team's app carries its own loopback VPN, App ID <app>.tunnel). The reply's "app", "helper", and
-//     "tunnel" are the profile files (base64), and "remade" lists the App IDs that had lapsed and were made
+//     "tunnel" are the profile files (base64; without "tunnel", "tunnel_problem" says why: it never fails the
+//     others), and "remade" lists the App IDs that had lapsed and were made
 //     again first (a free team's last 7 days). Its "anisette_state" is set when the anisette server
 //     re-provisioned this device's machine identity, for the caller to store with the token, in a failed
 //     reply too: the server moved on from the old identity before the step that failed.
@@ -275,11 +276,17 @@ async fn fetch(req: &ProfilesRequest, storage: &MemoryStorage) -> Result<Value, 
         "helper": b64.encode(helper.encoded_profile.as_ref()),
         "remade": missing,
     });
-    // Not made when it's missing: only a paid team's app has a tunnel, and a paid team's App IDs don't lapse.
+    // Best effort, never failing the others: the app and its helper open without it (the device then needs
+    // another loopback VPN once its profile runs out). Not made when it's missing, as a paid team's App IDs don't
+    // lapse and one that's gone was deleted on purpose. "tunnel_problem" says why there's none.
     if let Some(tunnel) = &req.tunnel {
-        let tunnel_id = find(tunnel)?;
-        let profile = session.download_team_provisioning_profile(&team, &tunnel_id, None).await?;
-        reply["tunnel"] = json!(b64.encode(profile.encoded_profile.as_ref()));
+        match ids.app_ids.iter().find(|a| &a.identifier == tunnel).cloned() {
+            None => reply["tunnel_problem"] = json!(format!("the team has no App ID {tunnel}")),
+            Some(tunnel_id) => match session.download_team_provisioning_profile(&team, &tunnel_id, None).await {
+                Ok(profile) => reply["tunnel"] = json!(b64.encode(profile.encoded_profile.as_ref())),
+                Err(e) => reply["tunnel_problem"] = error_reply(&e)["error"].clone(),
+            },
+        }
     }
     Ok(reply)
 }

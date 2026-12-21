@@ -154,8 +154,10 @@ fn classify(status: u16) -> PatchAnswer {
 /// A paid team's loopback tunnel (apps/client/tunnel): its App ID, found or (only when missing) made, with
 /// Network Extensions turned on for it and for the app, whose launcher manages the tunnel. Xcode does the same
 /// on the Mac with no request to Apple (research/tunneltest). The app's PATCH sends its memory capabilities
-/// again with it, as `capabilities` does, so it asks for the whole set. None, said, when Apple refuses: the app
-/// is then signed without the tunnel, as a free team's is, and uses another loopback VPN.
+/// again with it, as `capabilities` does, so it asks for the whole set. None, said, when Apple refuses the App
+/// ID or the capability (403, classify): the app is then signed without the tunnel, as a free team's is, and
+/// uses another loopback VPN. Any other PATCH answer says nothing about the team, so the run stops with it, as
+/// `capabilities` does, rather than quietly ship the app without its VPN.
 pub async fn tunnel(
     session: &mut DeveloperSession,
     team: &DeveloperTeam,
@@ -168,7 +170,12 @@ pub async fn tunnel(
     if list.app_ids.iter().any(|a| a.identifier == id) {
         ui.say(&format!("reusing the App ID {id}"));
     } else {
-        session.add_app_id(team, "Slashplayed tunnel", &id, None).await?;
+        if let Err(e) = session.add_app_id(team, "Slashplayed tunnel", &id, None).await {
+            ui.say(&format!(
+                "Apple wouldn't make the App ID {id} ({e}): Slashplayed goes on without its own VPN, and the device needs another loopback VPN"
+            ));
+            return Ok(None);
+        }
         ui.say(&format!("made the App ID {id}"));
         list = session.list_app_ids(team, None).await?;
     }
@@ -183,12 +190,18 @@ pub async fn tunnel(
         (&tunnel, &["NETWORK_EXTENSIONS"][..]),
     ] {
         let status = patch_capabilities(session, team, a, caps).await?;
-        if classify(status) != PatchAnswer::Granted {
-            ui.say(&format!(
-                "Apple refused Network Extensions on {} (HTTP {status}): Slashplayed goes on without its own VPN, and the device needs another loopback VPN",
-                a.identifier
-            ));
-            return Ok(None);
+        match classify(status) {
+            PatchAnswer::Granted => {}
+            PatchAnswer::Refused => {
+                ui.say(&format!(
+                    "Apple refused Network Extensions on {} (HTTP {status}): Slashplayed goes on without its own VPN, and the device needs another loopback VPN",
+                    a.identifier
+                ));
+                return Ok(None);
+            }
+            PatchAnswer::Failed => bail!(
+                "Apple's capability service answered HTTP {status} for Network Extensions, which isn't a refusal: try again in a few minutes"
+            ),
         }
     }
     // Said either way, so Details tells whether the app gets its own VPN.

@@ -45,8 +45,10 @@ device can't renew its own profiles:
    - On a paid team, whose kit has Slashplayed's own loopback VPN (`PlugIns/SPTunnel.appex`), the App ID
      `<bundle id>.tunnel` is found or made, and Network Extensions (`NETWORK_EXTENSIONS`) is turned on for
      it and for the app, in a PATCH each (the app's sends its memory capabilities with it). Apple refusing
-     that isn't the run's end: the app is then signed without the tunnel and doesn't claim it, as a free
-     team's is, and needs another loopback VPN. Untested against Apple so far; Xcode does the same on the Mac.
+     the App ID or the capability (403) isn't the run's end: the app is then signed without the tunnel and
+     doesn't claim it, as a free team's is, and needs another loopback VPN. Any other answer to the PATCH
+     (a 5xx, 401, 429) stops the run, as the memory capabilities' does, rather than ship the app without its
+     VPN. Untested against Apple so far; Xcode does the same on the Mac.
    - The certificate is one whose public key is this computer's.
    - The profiles (the app's, the helper's, and with the tunnel the tunnel's) are downloaded and checked:
      application-identifier, the device, our certificate, and the entitlements.

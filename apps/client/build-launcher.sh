@@ -40,13 +40,13 @@ xcrun --sdk "$SP_SDK" clang -target "$SP_TARGET" -O1 -Wall -c spguest.c -o "$TMP
 xcrun --sdk "$SP_SDK" clang -target "$SP_TARGET" -c spguest_tlv.S -o "$TMP/spguest_tlv.o"
 # swiftc links, so the Swift runtime (the OS's, in /usr/lib/swift) and its rpath come with it. Security is
 # splogin.m's and spapple.m's keychain (and the older identity's cleanup, launcher.m); zlib is spcdn.m's and spaddons.m's;
-# NetworkExtension is spvpn.m's, which turns on the app's own loopback VPN.
+# NetworkExtension is spvpn.m's, which turns on the app's own loopback VPN, and CFNetwork its look at other VPNs.
 # -S: no debug map, whose entries name each object's path on this Mac (spapple's archive holds C and
 # assembly objects with debug info, which bundle-resources.sh's no-absolute-paths check refuses).
 # -dead_strip: most of spapple's crates are code the one request never reaches.
 # shellcheck disable=SC2046 # native-libs.txt is a list of linker flags
 xcrun --sdk "$SP_SDK" swiftc -target "$SP_TARGET" \
   -framework Foundation -framework UIKit -framework SwiftUI -framework CoreGraphics -framework QuartzCore \
-  -framework CoreText -framework Network -framework NetworkExtension -framework Security -lz \
+  -framework CoreText -framework CFNetwork -framework Network -framework NetworkExtension -framework Security -lz \
   "$TMP"/*.o "$SPAPPLE/libspapple.a" $(cat "$SPAPPLE/native-libs.txt") -o "$OUT" \
   -Xlinker -rpath -Xlinker @executable_path/Frameworks -Xlinker -S -Xlinker -dead_strip

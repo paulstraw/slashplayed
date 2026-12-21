@@ -138,8 +138,9 @@ A paid team's app carries the loopback itself: `PlugIns/SPTunnel.appex`, a packe
 straight back with its source and destination swapped, so a connect to `10.7.0.1:49152` reaches the
 device's own RemotePairing listener as a peer on a network interface. Ports stay put and both checksums
 hold. Nothing else is routed into it, so the internet goes the way it would without it. The technique is
-LocalDevVPN's (credited in the app's Acknowledgements); the code is written for Slashplayed, since
-LocalDevVPN's license adds attribution and no-rebranding terms to MIT. `research/tunneltest` is the
+LocalDevVPN's, by the SideStore Team (credited in the app's Acknowledgements); the code is written for
+Slashplayed, since LocalDevVPN's license, the SideStore Team's StosVPN License, adds attribution and
+no-rebranding terms to MIT. `research/tunneltest` is the
 experiment.
 
 It needs the Network Extensions capability (`packet-tunnel-provider`) on both the app's App ID and the
@@ -149,24 +150,41 @@ Apple; a free Personal Team is refused it ("Personal development teams … do no
 Extensions capability"), so a free team's app has neither the extension nor the entitlement
 ([The Mac companion](companion.md#entitlements-and-free-teams)) and waits for another loopback VPN as above.
 
-When the connect fails (and isn't refused: a VPN is on then, and only Wi-Fi helps), `spvpn.m`'s
-`tunnel_on` loads the app's VPN configuration, adds it the first time (iOS asks the person to **Allow**
-"Add VPN Configurations", and for the passcode, over the app's screen), enables it again when another VPN
-was chosen in Settings since, and starts it, with no app switch. No screen shows unless the person has to
-answer that prompt or the start fails; the wait's screen then says to allow it and offers **Turn On
-Slashplayed's VPN** to try again (the Settings drills `vpn-own` and `vpn-own-refused`; `run.sh`'s
-`SP_VPN_NO_TUNNEL=1` has the launcher act as a free team's app). iOS runs one VPN at a time, so starting it
-turns off whichever other VPN was on; it's only started when nothing answers through the one that's on. A
-tunnel that says it's connected when the wait gets here is stopped and started again: on the iPhone, one
-left on for hours still said connected but turned nothing around, and a restart fixed it. A start that
-doesn't connect within 10 s is tried once more by itself, after loading the configuration again, before
-the screen shows: on the iPhone 16 Pro the first start after a reinstall that changed the signing
-certificate stayed disconnected, and the next connected in 0.17 s (cause unconfirmed). The tunnel stays
-on after the game starts, as LocalDevVPN's did.
+It never replaces another VPN by itself. When the connect fails, `spvpn.m` first reads its own
+configuration's status and which VPNs are connected (`sp_vpn_others`: the system proxy settings' per-interface
+`__SCOPED__` entries, one for each connected VPN's `utun`, `ipsec`, `ppp`, `tap`, or `tun` interface, since an
+app can't list another app's VPN configurations; Slashplayed's own shows there too while it's up, so they're
+read only when it isn't). Which way the wait goes:
+
+- **Slashplayed's own on, or no other VPN on**: the launcher turns its own on (below), with no screen unless it
+  has to ask or the start fails.
+- **Another VPN on**: a screen says so and offers **Use Slashplayed's VPN** (iOS runs one VPN at a time, so it
+  turns that one off) or **Keep Mine**.
+- **Keep Mine** (or **Use Another VPN** on the own VPN's screen) is remembered (`sp_vpn_mine` in the app's
+  defaults): from then on the wait is the any-loopback one above, LocalDevVPN's auto-open, WireGuard, and their
+  screens, with **Use Slashplayed's VPN Instead** to go back, which clears it.
+- **Don't Allow** on iOS's prompt is remembered too (`sp_vpn_declined`): later launches show the screen, which
+  says it wasn't allowed and offers **Turn On** and **Use Another VPN**, rather than ask again by themselves. A
+  saved configuration clears it.
+
+Turning it on (`tunnel_on`) loads the app's VPN configuration, adds it the first time (iOS asks the person to
+**Allow** "Add VPN Configurations", and for the passcode, over the app's screen), enables it again when another
+VPN was chosen in Settings since, and starts it, with no app switch. The wait's screen shows behind the prompt,
+saying to allow it. A tunnel that says it's connected when the wait gets here is stopped and started again: on
+the iPhone, one left on for hours still said connected but turned nothing around, and a restart fixed it. A
+start that doesn't connect within 10 s is stopped, waited on until it's disconnected (up to 5 s), its
+configuration loaded again, and started once more by itself before the screen shows: on the iPhone 16 Pro the
+first start after a reinstall that changed the signing certificate stayed disconnected, and the next connected
+in 0.17 s (cause unconfirmed). Once it's on, a refused connect is handled as through any VPN: the Bonjour port
+search, then "Connect to Wi-Fi" with no button, since only Wi-Fi helps. The screen's text says only
+connections to `10.7.0.1` go through it. The Settings drills `vpn-own`, `vpn-own-refused`, and `vpn-choice`
+show these screens (`vpn-choice` also logs what `sp_vpn_others` finds), and `run.sh`'s `SP_VPN_NO_TUNNEL=1`
+has the launcher act as a free team's app. The tunnel stays on after the game starts, as LocalDevVPN's did.
 
 On the iPhone 13 Pro (iOS 27.2.1), the configuration added and allowed, the tunnel connected in 0.1 to 0.5
 s, and the helper's RemotePairing tunnel came up through it in 0.25 s and attached and prepared the client
-as through LocalDevVPN. Cellular data and the headset are untested.
+as through LocalDevVPN. Cellular data, the headset, the other-VPN check (`sp_vpn_others`) on a device, and
+the retry are untested.
 
 ### The WireGuard loopback
 

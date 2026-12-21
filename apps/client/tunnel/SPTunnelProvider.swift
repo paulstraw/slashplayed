@@ -5,8 +5,8 @@
 // allow the configuration. research/tunneltest is the experiment behind it.
 //
 // Written for Slashplayed, not copied: the technique is LocalDevVPN's (github.com/jkcoxson/LocalDevVPN, its
-// packet tunnel), credited in the app's Acknowledgements; its code isn't used, since its license adds
-// attribution and no-rebranding terms to MIT.
+// packet tunnel, by the SideStore Team), credited in the app's Acknowledgements; its code isn't used, since
+// its license, the SideStore Team's StosVPN License, adds attribution and no-rebranding terms to MIT.
 //
 // The device gets an address on the tunnel (local) and one route into it, peer/32. A connect to peer leaves
 // through the tunnel, and this provider writes every IPv4 packet straight back with its source and
