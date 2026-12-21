@@ -267,11 +267,10 @@ static void set_pref(NSString *key, BOOL on) {
 // address, its tunnel address. IPv6 doesn't count: the utuns iOS keeps up for itself carry fe80 ones, and the
 // Mac's developer connection (CoreDevice over the network) is a utun with a ULA that changes each session, so
 // any device a Mac's devicectl or Xcode talked to would see a VPN on every launch (headset, visionOS 27.2,
-// 2026-12-21). The system proxy settings' per-interface (__SCOPED__) entries are added too.
-//
-// A blind spot, not a bug to fix here: some VPNs show nowhere. On the headset, Tailscale's tunnel, connected,
-// showed in neither getifaddrs nor __SCOPED__ (only en0); WireGuard's showed as a utun with IPv4. A VPN this
-// misses is turned off when Slashplayed's own starts, which the person can undo with Use Another VPN.
+// 2026-12-21). The system proxy settings' per-interface (__SCOPED__) entries are added too. On the headset,
+// WireGuard's tunnel showed as a utun with IPv4, and Tailscale's as one with IPv4 and in __SCOPED__ (only once
+// it had finished connecting). A VPN this misses would be turned off when Slashplayed's own starts, which the
+// person can undo with Use Another VPN.
 // Slashplayed's own shows here too while it's up: callers ask only when it isn't. Each name says what made it
 // count ("utun5 ipv4", "utun3 proxy"), for the drill's log.
 NSArray<NSString *> *sp_vpn_others(void) {
