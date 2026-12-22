@@ -6,6 +6,12 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **Sign In to Apple…** on the device no longer stays on "Apple's server is busy, retrying…" forever when
+  Apple's sign-in server is busy more than once, or asks for a code after being busy. It goes on to the code
+  or the result. ([#188](https://github.com/paulstraw/slashplayed/issues/188))
+
 ## [1.13.1] - 2026-12-21
 
 ### Fixed
