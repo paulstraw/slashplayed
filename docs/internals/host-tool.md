@@ -35,7 +35,8 @@ device can't renew its own profiles:
    to (SRP init, apptokens, startMachineProvisioning), starts the rest over (a busy SRP "complete" from
    init, at most 2 runs before a 2FA code, since a wrong password's could count toward a lock, and 3 after
    it; a busy provisioning from its start, at most 3), never replays the 2FA or developer-services
-   requests, and waits 0.4 s doubling to 4 s with jitter (or Retry-After), at most 60 s in all; the run
+   requests, and waits 0.4 s doubling to 4 s with jitter (or Retry-After; 2 to 4 s before each login
+   restart, for a short burst of 503s to pass), at most 60 s in all; the run
    says "Apple's server is busy, retrying…" once while it waits, and a sign-in that still fails says it was
    Apple's server, not the password (VENDORED.md). The password
    is typed, used for the one login, and zeroed. The whole login lives in memory and ends with the

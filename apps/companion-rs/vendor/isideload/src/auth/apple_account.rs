@@ -44,6 +44,9 @@ pub struct AppleAccount {
 // toward locking the account. After a 2FA code, Apple has already accepted the password.
 const FIRST_LOGIN_RUNS: u32 = 2;
 const LOGIN_AGAIN_RUNS: u32 = 3;
+// Slashplayed: the wait before each of those restarts, as wait_busy's attempt number: its cap, 2 to 4 s. With so
+// few runs, the first resend's 0.2 to 0.4 s could spend them all inside one short burst of 503s.
+const LOGIN_RESTART_WAIT: u32 = 5;
 
 /// Slashplayed: one SRP exchange's end: Apple's answer, or GrandSlam unavailable for its "complete".
 enum LoginPair {
@@ -771,7 +774,7 @@ impl AppleAccount {
             match self.login_pair(password).await? {
                 LoginPair::Done(state) => return Ok(state),
                 LoginPair::CompleteUnavailable(e) => {
-                    if runs >= max_runs || !self.grandslam_client.wait_busy(runs, None).await {
+                    if runs >= max_runs || !self.grandslam_client.wait_busy(LOGIN_RESTART_WAIT, None).await {
                         return Err(e);
                     }
                     warn!("GrandSlam was unavailable for the proof, starting the login over");
