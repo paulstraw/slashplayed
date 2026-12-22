@@ -40,7 +40,10 @@ pub struct AppleAccount {
 }
 
 // Slashplayed: how many SRP exchanges one login_inner may start (each also waits out of the sign-in's budget).
-const LOGIN_RUNS: u32 = 3;
+// Fewer for the first login: its password may be wrong, and Apple may count a proof it answered with a 503
+// toward locking the account. After a 2FA code, Apple has already accepted the password.
+const FIRST_LOGIN_RUNS: u32 = 2;
+const LOGIN_AGAIN_RUNS: u32 = 3;
 
 /// Slashplayed: one SRP exchange's end: Apple's answer, or GrandSlam unavailable for its "complete".
 enum LoginPair {
@@ -210,7 +213,7 @@ impl AppleAccount {
         }
 
         self.login_state = self
-            .login_inner(password)
+            .login_inner(password, FIRST_LOGIN_RUNS)
             .await
             .context("Failed to log in to Apple ID")?;
 
@@ -316,7 +319,7 @@ impl AppleAccount {
                 LoginState::NeedsLogin => {
                     debug!("Logging in again...");
                     self.login_state = self
-                        .login_inner(password)
+                        .login_inner(password, LOGIN_AGAIN_RUNS)
                         .await
                         .context("Failed to login again")?;
                 }
@@ -759,16 +762,16 @@ impl AppleAccount {
 
     // Slashplayed: one SRP exchange (login_pair), started over from init with fresh SRP values when GrandSlam
     // was too busy for its "complete", which is never resent (Apple may have acted on it before answering).
-    // Both the first login and the one after a 2FA code (NeedsLogin) come through here. A wrong password is
-    // a 200 with an error code, so it's never retried, and every exchange retried sends a correct proof.
-    async fn login_inner(&mut self, password: &str) -> Result<LoginState, Report> {
+    // Both the first login and the one after a 2FA code (NeedsLogin) come through here. A wrong password Apple
+    // answers is a 200 with an error code, so it's never retried; one behind a 503 is, up to max_runs.
+    async fn login_inner(&mut self, password: &str, max_runs: u32) -> Result<LoginState, Report> {
         let mut runs = 0;
         loop {
             runs += 1;
             match self.login_pair(password).await? {
                 LoginPair::Done(state) => return Ok(state),
                 LoginPair::CompleteUnavailable(e) => {
-                    if runs >= LOGIN_RUNS || !self.grandslam_client.wait_busy(runs, None).await {
+                    if runs >= max_runs || !self.grandslam_client.wait_busy(runs, None).await {
                         return Err(e);
                     }
                     warn!("GrandSlam was unavailable for the proof, starting the login over");

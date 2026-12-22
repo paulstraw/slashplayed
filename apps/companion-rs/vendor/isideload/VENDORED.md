@@ -29,8 +29,9 @@ repository, the folder that holds `isideload/`, applies it and gives this copy):
 - **src/auth/grandslam.rs, src/auth/apple_account.rs, src/anisette/remote_v3/mod.rs, Cargo.toml:** GrandSlam's
   502/503/504 (Slashplayed issue #188) are retried. `plist_request` resends a request on one only when its
   caller says it's safe to (SRP init, apptokens, startMachineProvisioning); a busy SRP "complete" makes
-  `login_inner` start the exchange over from init with fresh SRP values (both the first login and the one
-  after a 2FA code), and a busy provisioning starts `provision()` over, at most 3 times each. The 429
+  `login_inner` start the exchange over from init with fresh SRP values (at most 2 exchanges for the first
+  login, whose password may be wrong and could count toward a lock, and 3 for the one after a 2FA code), and
+  a busy provisioning starts `provision()` over (at most 3 runs). The 429
   resends wait too. Every wait is 0.4 s doubling to 4 s, half of it random, or Retry-After when longer, out
   of a budget of 60 s per GrandSlam client (`wait_busy`), and a `BusyCallback` (`set_on_busy`) hears of
   each; `unavailable_status` finds the status in an error. The 2FA and developer-services requests are
