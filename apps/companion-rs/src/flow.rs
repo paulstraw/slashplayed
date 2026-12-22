@@ -218,7 +218,7 @@ impl Done {
                     .into(),
             );
             out.push(if self.renews {
-                "Its signing lasts 7 days. It renews itself when a game starts in the last 3; if it can't, its start screen says so, and running this again fixes it.".into()
+                "Its signing lasts 7 days. It renews itself when a game starts in the last 5; if it can't, its start screen says so, and running this again fixes it.".into()
             } else {
                 "Run this again within 7 days, or the app stops opening.".into()
             });

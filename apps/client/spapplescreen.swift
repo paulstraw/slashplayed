@@ -166,7 +166,7 @@ struct AppleSignInView: View {
                 case .code:
                     Text(codeWords)
                 case .done:
-                    Text("Slashplayed renews its own signing from now on, when a game starts in the last 3 days before it runs out. To stop it, forget the Apple token in Settings.")
+                    Text("Slashplayed renews its own signing from now on, when a game starts in the last 5 days before it runs out. To stop it, forget the Apple token in Settings.")
                 }
             }
             .foregroundStyle(gold.opacity(0.85))

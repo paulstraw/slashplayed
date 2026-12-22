@@ -125,6 +125,8 @@ static NSDate *stated_expiry(NSDictionary *t) {
     return [NSDate dateWithTimeIntervalSince1970:[t[@"expiry"] doubleValue] / 1000];
 }
 
+static void signed_in(void);
+
 NSString *sp_apple_token_import(void) {
     NSMutableData *blob = [[NSData dataWithContentsOfFile:home(pushed)] mutableCopy];
     if (!wipe(home(pushed))) return nil;
@@ -134,6 +136,8 @@ NSString *sp_apple_token_import(void) {
         line = @"apple: the pushed token wasn't one; deleted, nothing imported";
     } else {
         OSStatus st = keychain_put(blob);
+        // A new token answers "signin" as a sign-in here does: the next renewal uses it.
+        if (st == errSecSuccess) signed_in();
         line = st == errSecSuccess
                    ? [NSString stringWithFormat:@"apple: imported the pushed token into the keychain (this device only); Apple says "
                                                 @"it's good until %@; the pushed file is deleted", day(stated_expiry(t))]
@@ -252,9 +256,12 @@ void sp_launch_say(NSString *s);  // launcher.m
 
 static void say(NSString *s) { sp_launch_say([@"renew: " stringByAppendingString:s]); }
 
-// Renew when the app's latest profile has less than this left (owner, 2026-11-03: about 3 days, so a week's
-// free profile renews on any launch in its last 3 days).
-static const double renew_within = 3 * 86400;
+// Renew when the app's latest profile has less than this left: 5 days, so a week's free profile renews on any
+// launch in its last 5 days, three or four chances where the last 3 days often gave one (issue #188). Owner,
+// 2026-12-22, after free-team fetches each got 7 days from the fetch (minutes after the App ID was made and
+// about 2.4 hours before it lapsed), not the old profile's day. Mid-week isn't measured. A fetch makes no
+// App ID (only a lapsed one's remake does, weekly either way), so renewing sooner doesn't spend the quota.
+static const double renew_within = 5 * 86400;
 
 // Copies of the profiles a renewal installed: iOS checks the app against every installed profile, but the
 // app can't read the device's list without the helper's tunnel, so these are what it knows it has.
@@ -499,7 +506,7 @@ static BOOL token_refused(NSNumber *code, NSNumber *http) {
     return c == 1100 || c == 1101 || c == 401 || (c <= -22000 && c > -23000);
 }
 
-// Every launch of a game, before the helper attaches: when the app's profiles have less than 3 days left
+// Every launch of a game, before the helper attaches: when the app's profiles have less than 5 days left
 // (SP_RENEW=now: whatever's left; SP_RENEW=off: never), new ones from Apple with the keychain's token, installed
 // by the helper, with copies kept in Library/spprofiles. It never stops the launch: the profiles still have
 // days left, and the start screen says when the next launch can't fix it alone (Library/sprenew.txt).
@@ -510,6 +517,17 @@ void sp_profiles_renew(void (^pump)(double)) {
     NSDate *until = sp_profile_expiry();
     double left = until ? until.timeIntervalSinceNow : 0;
     if (![mode isEqual:@"now"] && until && left > renew_within) {
+        // Nothing due says nothing about a problem the last renewal found: a refused token, a failure, a
+        // certificate off the team, or a date that didn't move stays until something answers it (a renewal
+        // that works, a sign-in here or a pushed token, or a new signing, after which read_state finds the word
+        // stale). Only the history hears of this launch then. Before, an "ok" here cleared the warning while
+        // Apple still refused the token (the iPhone 13 Pro, 2026-12-22, after an SP_RENEW=now run).
+        NSDate *was = nil;
+        NSString *word = read_state(&was);
+        if (word && [@[@"signin", @"failed", @"revoked", @"unchanged"] containsObject:word]) {
+            write_history(word, was, until, @"not-due kept");
+            return;
+        }
         write_state(@"ok", until, until, @"not-due");
         return;
     }

@@ -11,8 +11,17 @@ All notable changes to Slashplayed are documented here. The format is based on
 - Slashplayed keeps a record of each signing renewal in its folder in the Files app (`sprenew.log`), so you
   can attach it to a bug report even when the app won't open.
 
+### Changed
+
+- Slashplayed now renews its own signing when a game starts in the last 5 days before it runs out, not the
+  last 3, so a free Apple ID gets more chances to renew before the app stops opening.
+  ([#188](https://github.com/paulstraw/slashplayed/issues/188))
+
 ### Fixed
 
+- The start screen's signing warning (such as **Sign In to Apple…** after Apple stopped taking the device's
+  token) no longer disappears on the next game start while the problem is still there. It goes once a
+  renewal works, you sign in to Apple, or you run the companion again.
 - When Apple renews Slashplayed's signing but the app's signing certificate is no longer on your Apple team
   (another computer or sideloading tool replaced it), the start screen and Settings now say so and tell you
   to run Slashplayed Companion again. Before, Slashplayed reported the renewal as fine and then stopped

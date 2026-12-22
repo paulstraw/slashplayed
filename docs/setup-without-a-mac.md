@@ -38,7 +38,7 @@ You install the games on the device itself: open Slashplayed and tap one.
     package it).
 - **An Apple ID.**
   - **A free one works.** Its signing lasts 7 days, and Slashplayed renews it on the device itself when
-    you play in the last 3 days before it runs out. A paid Apple Developer Program membership signs it
+    you play in the last 5 days before it runs out. A paid Apple Developer Program membership signs it
     for a year.
   - **Use a secondary Apple ID for a free team.** The companion signs in the way sideloading tools do,
     which Apple doesn't officially support.
@@ -162,10 +162,10 @@ companion keeps for an Apple ID (see [What it keeps](#what-it-keeps)).
 
 ### Keeping it signed
 
-Slashplayed keeps its own signing up to date: when a game starts in the last 3 days before it runs out,
+Slashplayed keeps its own signing up to date: when a game starts in the last 5 days before it runs out,
 the app gets new signing profiles from Apple, over the internet, with the token the companion gave it. If
 it can't, the start screen says so from then on, and on which day the app stops opening (only once a game
-has started in those 3 days: nothing checks before then). Then run the companion again, the same way,
+has started in those 5 days: nothing checks before then). Then run the companion again, the same way,
 before that day, or tap **Sign In to Apple…** under that note and sign in on the device itself (optional:
 a second sign-in to your Apple ID through the same kind of anisette server as the companion's). Your
 games and settings stay.
@@ -272,7 +272,7 @@ window's **Forget this computer's signing key…** does, and `slashplayed-cli --
   token the companion gave the device, or slashplayed-cli ran with `--server-client-info`, which gives
   none. Run the companion again before the day it names, or tap **Sign In to Apple…** under the note.
 - **The app won't open:** its signing ran out. On a free Apple ID that's 7 days after the last renewal or
-  run, when no game was started in the last 3 of them. Run the companion again.
+  run, when no game was started in the last 5 of them. Run the companion again.
 
 Something else? [Open an issue](https://github.com/paulstraw/slashplayed/issues/new/choose) with your
 system (Windows or Linux, and which), your device and its iOS or iPadOS version, whether the Apple ID is

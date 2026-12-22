@@ -483,7 +483,7 @@ struct SettingsView: View {
             Text(settings.now.certificateGone
                  ? "Slashplayed’s signing certificate is no longer on your Apple team (another computer or sideloading tool may have replaced it), so renewing can’t keep it opening. Run Slashplayed Companion again to sign it again."
                  : settings.now.appleToken && !settings.now.needsSignIn
-                 ? "Slashplayed renews its signing itself in the last 3 days, when a game starts, with an Apple token kept on this device. It isn’t your Apple ID password."
+                 ? "Slashplayed renews its signing itself in the last 5 days, when a game starts, with an Apple token kept on this device. It isn’t your Apple ID password."
                  : settings.now.appleToken
                  ? "Apple no longer takes this device’s Apple token. Sign in to Apple again, or run Slashplayed Companion before then, to keep Slashplayed opening."
                  : "Run Slashplayed Companion again before then to keep Slashplayed opening. Or sign in to Apple here, optionally, so Slashplayed renews its signing itself: a second sign-in to your Apple ID, through a third-party server.")

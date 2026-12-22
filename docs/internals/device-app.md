@@ -115,7 +115,7 @@ The dev-only drill that opens each of these screens in a given state is in
 
 **Renewing the app's profiles** (`spapple.m`'s `sp_profiles_renew`) uses the JIT helper's [profiles
 request](loading.md#the-on-device-jit-helper) at every launch of a game, after the sign-in and before the
-attach. When the app's, its helper's, or its tunnel's profiles have less than 3 days left (the earliest:
+attach. When the app's, its helper's, or its tunnel's profiles have less than 5 days left (the earliest:
 a paid team's app has the tunnel, [its own loopback VPN](loading.md#slashplayeds-own-loopback-vpn); the
 embedded ones and the copies of earlier renewals in `Library/spprofiles/`), the launcher asks Apple for
 new ones with the Apple token the device keeps ([the host tool](host-tool.md) pushes it, or the
@@ -130,7 +130,7 @@ embedded profile's certificates is inside its own code signature (the executable
 blob carries the leaf in its CMS signature) and writes it to `Library/spsigner.json` (its SHA-256, its
 notAfter, and the app's bundle path) for [the host tool](host-tool.md)'s Pair Only, which can't read the
 bundle. A person's certificates often share one name, so the name can't say which. No renewal outlasts the
-certificate, so when it's what ends the signing within the 3 days, the launcher asks Apple for nothing and
+certificate, so when it's what ends the signing within the 5 days, the launcher asks Apple for nothing and
 writes `resign`. A team profile lists the team's certificates as they are now, so when a new one doesn't
 list the certificate the app is signed with, that certificate is no longer on the team (revoked, say by
 another computer's companion at the team's limit, or another tool on the same Apple ID): the launcher
@@ -143,7 +143,14 @@ fetched early at the old one's day (2026-12-22: two free profiles fetched throug
 (`ok`, `failed`, `signin`, `signedin`, `resign`, `revoked`, or `unchanged`, with the time the app stops
 opening), which the start screen and Settings read to say when the app stops opening, to offer Sign In to
 Apple… when the token is missing or refused, and to say to run the companion again when the certificate
-is gone. Each outcome, including the launches that had nothing to renew, is also a line of
+is gone. A launch with nothing due writes `ok` only over a word that says nothing's wrong: `signin`,
+`failed`, `revoked`, and `unchanged` stay (the history notes the launch) until something answers them. A
+renewal that works writes `ok`; a sign-in here, or a token the host tool pushes, turns `signin` into
+`signedin`; and a new signing (the companion again) makes the word stale, since the profiles then last past
+its date. The window is 5 days: free-team profiles fetched minutes after the App ID was made and about 2.4
+hours before it lapsed each got 7 days from the fetch (2026-12-22), so renewing sooner loses nothing and
+gives a player three or four launches to renew in, where 3 days often gave one; mid-week fetches aren't
+measured. Each outcome, including the launches that had nothing to renew, is also a line of
 `Documents/sprenew.log` (the last 200: the time, the word, the date after and before, and the reason's
 kind, with Apple's error number and HTTP status but never the problem's text, which names team and bundle
 IDs). It's in `Documents/` so a person whose app won't open can share it from Files, and the console
