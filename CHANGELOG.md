@@ -6,6 +6,8 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-21
+
 ### Fixed
 
 - Signing in to Apple, in the Windows and Linux companion or with **Sign In to Apple…** on the device, no
