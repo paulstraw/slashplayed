@@ -192,8 +192,10 @@ update". If no update is out, the companion's **Report It…** opens a pre-fille
   LocalDevVPN for you when that's installed, and otherwise asks you to turn on your VPN in its own app.
   Apple took LocalDevVPN off the App Store in December 2026; if you had it, redownload it from your App
   Store purchases. Without it, use WireGuard ([Using WireGuard](#using-wireguard)). The VPN works only
-  on Wi-Fi: on cellular data, turn on Airplane Mode for now, and turn it off again when Slashplayed says
-  "Waiting for the Internet" (not with WireGuard, which turns itself off in Airplane Mode).
+  on Wi-Fi: on cellular data, start the game online, and turn on Airplane Mode only when Slashplayed's
+  VPN screen asks for it. Before that screen, Slashplayed may renew its signing over the internet, and in
+  Airplane Mode that renewal fails. Turn Airplane Mode off again when Slashplayed says "Waiting for the
+  Internet" (not with WireGuard, which turns itself off in Airplane Mode).
 - **The game's on-screen keyboard is on an iPad or iPhone only.** On a Vision Pro, chat and
   authenticator codes need a hardware keyboard.
   [Details](troubleshooting.md#the-on-screen-keyboard).

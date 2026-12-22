@@ -131,9 +131,21 @@ blob carries the leaf in its CMS signature) and writes it to `Library/spsigner.j
 notAfter, and the app's bundle path) for [the host tool](host-tool.md)'s Pair Only, which can't read the
 bundle. A person's certificates often share one name, so the name can't say which. No renewal outlasts the
 certificate, so when it's what ends the signing within the 3 days, the launcher asks Apple for nothing and
-writes `resign`. The outcome goes to `Library/sprenew.txt` (`ok`, `failed`, `signin`, `signedin`, or `resign`, with the time
-the app stops opening), which the start screen and Settings read to say when the app stops opening and to
-offer Sign In to Apple… when the token is missing or refused. Without a token and with no sign-in on the
+writes `resign`. A team profile lists the team's certificates as they are now, so when a new one doesn't
+list the certificate the app is signed with, that certificate is no longer on the team (revoked, say by
+another computer's companion at the team's limit, or another tool on the same Apple ID): the launcher
+installs nothing and writes `revoked`, since no renewal keeps the app opening then. A renewal counts only
+when the app's date moved: one whose new profiles end no later than the old ones writes `unchanged`, and
+the next launch tries again (whether Apple caps a free profile fetched early at the old one's day isn't
+measured yet, so this is never taken for a revoked certificate). The outcome goes to `Library/sprenew.txt`
+(`ok`, `failed`, `signin`, `signedin`, `resign`, `revoked`, or `unchanged`, with the time the app stops
+opening), which the start screen and Settings read to say when the app stops opening, to offer Sign In to
+Apple… when the token is missing or refused, and to say to run the companion again when the certificate
+is gone. Each outcome, including the launches that had nothing to renew, is also a line of
+`Documents/sprenew.log` (the last 200: the time, the word, the date after and before, and the reason's
+kind, with Apple's error number and HTTP status but never the problem's text, which names team and bundle
+IDs). It's in `Documents/` so a person whose app won't open can share it from Files, and the console
+logs' rotation never touches it; Pull Device Logs and Export Diagnostics fetch both files. Without a token and with no sign-in on the
 device (a Mac companion's install), nothing is renewed and the companion re-signs as before.
 
 **The launcher's Apple sign-in** is the token's other source, opt-in: the Mac companion signs through

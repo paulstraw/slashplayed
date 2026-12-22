@@ -6,6 +6,20 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Slashplayed keeps a record of each signing renewal in its folder in the Files app (`sprenew.log`), so you
+  can attach it to a bug report even when the app won't open.
+
+### Fixed
+
+- When Apple renews Slashplayed's signing but the app's signing certificate is no longer on your Apple team
+  (another computer or sideloading tool replaced it), the start screen and Settings now say so and tell you
+  to run Slashplayed Companion again. Before, Slashplayed reported the renewal as fine and then stopped
+  opening with "no longer available". A renewal that doesn't push the date back is no longer reported as
+  fine either. ([#188](https://github.com/paulstraw/slashplayed/issues/188))
+- Pull Device Logs and Export Diagnostics now include the last signing renewal's result.
+
 ## [1.13.1] - 2026-12-21
 
 ### Fixed

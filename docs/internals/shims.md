@@ -434,8 +434,9 @@ and a launch from the home screen has none. Older builds logged every key with w
 first start of a build that doesn't deletes every log kept from before, once (`Library/spconsole-cleared`
 marks it done), before this launch's log is opened. The launcher loads that shim first thing, so the log
 covers the whole launch, the JIT helper and the pairing screen included, not only the client. The
-companion keeps its own logs in `~/Library/Logs/Slashplayed/`, pulls the device's logs and crash and
-jetsam reports, and Export Diagnostics zips them with launch credential values, device identifiers
+companion keeps its own logs in `~/Library/Logs/Slashplayed/`, pulls the device's logs, its signing
+renewal's record (`Library/sprenew.txt` and `Documents/sprenew.log`, [the device app](device-app.md#keeping-the-app-signed)),
+and crash and jetsam reports, and Export Diagnostics zips them with launch credential values, device identifiers
 (UDIDs, serial numbers, ECIDs, and the crash reports' device keys), and personal details (your name and
 signing certificates' names, Xcode's teams and Apple IDs, the devices' and the Mac's names, and the user
 folder in paths) blanked.

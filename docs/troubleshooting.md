@@ -772,8 +772,9 @@ disconnected, exit to the login screen and log in again, or close Slashplayed an
 `~/Library/Logs/Slashplayed/diagnostics/Slashplayed-Diagnostics-<time>.zip` with:
 
 - the companion's logs and the window's steps,
-- the device's `spconsole.log` files and any crash or jetsam reports (if the device is reachable; if
-  not, wake or connect it and export again),
+- the device's `spconsole.log` files, its signing renewal's record (`sprenew.txt` and `sprenew.log`),
+  and any crash or jetsam reports (if the device is reachable; if not, wake or connect it and export
+  again),
 - a triage summary and versions (companion, macOS, device OS and model, flavor, game build, Xcode).
 
 Any Battle.net value is blanked before it's written, the launch credential export is never

@@ -94,6 +94,7 @@ struct Snapshot {
     var saved = false
     var appleToken = false  // spapple.m's: the token the app renews its own profiles with
     var needsSignIn = false  // spapple.m's: the last renewal had no token it could use
+    var certificateGone = false  // spapple.m's: the last renewal found the app's certificate off the team
     var signedUntil: Date?  // when the app stops opening, unless it's renewed (sp_profile_expiry)
     var scale = 0
     var chordRightFinger = false
@@ -134,6 +135,7 @@ final class Settings: ObservableObject {
         if !s.saved { email = nil }
         s.appleToken = sp_apple_token_present()
         s.needsSignIn = sp_profiles_need_signin()
+        s.certificateGone = sp_profiles_certificate_gone()
         s.signedUntil = sp_profile_expiry()
         let scale = UserDefaults.standard.integer(forKey: scaleKey)
         s.scale = scale == 1 || scale == 2 ? scale : 0
@@ -478,7 +480,9 @@ struct SettingsView: View {
         } header: {
             Text("Signing")
         } footer: {
-            Text(settings.now.appleToken && !settings.now.needsSignIn
+            Text(settings.now.certificateGone
+                 ? "Slashplayed’s signing certificate is no longer on your Apple team (another computer or sideloading tool may have replaced it), so renewing can’t keep it opening. Run Slashplayed Companion again to sign it again."
+                 : settings.now.appleToken && !settings.now.needsSignIn
                  ? "Slashplayed renews its signing itself in the last 3 days, when a game starts, with an Apple token kept on this device. It isn’t your Apple ID password."
                  : settings.now.appleToken
                  ? "Apple no longer takes this device’s Apple token. Sign in to Apple again, or run Slashplayed Companion before then, to keep Slashplayed opening."
