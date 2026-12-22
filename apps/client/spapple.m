@@ -612,7 +612,7 @@ void sp_profiles_renew(void (^pump)(double)) {
     }
     NSDate *now = sp_profile_expiry();
     // A renewal counts only when the date moved. Apple doesn't cap a profile fetched early at the old one's day
-    // (the iPhone, 2026-12-22: two free profiles fetched 4 minutes apart each ran 7 days from their fetch), so
+    // (2026-12-22: two free profiles fetched through Xcode 4 minutes apart each ran 7 days from their fetch), so
     // a date that stayed put is either the certificate's end, which no renewal moves (a paid team's year-long
     // profiles outlast it; SP_RENEW=now skips the resign check above), or something wrong, its own word: never
     // taken for a revoked certificate (that's the check above), and the next launch tries again.

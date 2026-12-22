@@ -137,7 +137,7 @@ another computer's companion at the team's limit, or another tool on the same Ap
 installs nothing and writes `revoked`, since no renewal keeps the app opening then. A renewal counts only
 when the app's date moved: one whose new profiles end no later than the old ones writes `unchanged`, and
 the next launch tries again; it's never taken for a revoked certificate. Apple doesn't cap a profile
-fetched early at the old one's day (an iPhone, 2026-12-22: two free profiles fetched minutes apart each ran
+fetched early at the old one's day (2026-12-22: two free profiles fetched through Xcode minutes apart each ran
 7 days from their own fetch), so a date that stays put after a renewal is the certificate's end, written as
 `resign` (a paid team's year-long profiles outlast its certificate), or something wrong. The outcome goes to `Library/sprenew.txt`
 (`ok`, `failed`, `signin`, `signedin`, `resign`, `revoked`, or `unchanged`, with the time the app stops
