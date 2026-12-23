@@ -6,6 +6,14 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-23
+
+**If you use a free Apple ID, sign in to Apple again on your device after updating**, so Slashplayed can
+keep renewing its signing. Apple has stopped accepting some of the Apple sign-ins Slashplayed saved, and
+when that happens the app stops opening once its signing runs out. Tap the gear on the start screen, then
+**Sign In to Apple…** under Signing. If that button isn't there, tap **Forget Apple Token** first, or run
+Slashplayed Companion again instead.
+
 ### Added
 
 - Slashplayed keeps a record of each signing renewal in its folder in the Files app (`sprenew.log`), so you
