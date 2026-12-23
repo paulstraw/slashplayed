@@ -19,6 +19,8 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 ### Fixed
 
+- With a paid Apple Developer Program team and Slashplayed's own VPN, the device can now renew Slashplayed's
+  signing by itself. The renewal refused the VPN's own signing profile, so every one failed.
 - **Sign In to Apple…** on the device no longer stays on "Apple's server is busy, retrying…" forever when
   Apple's sign-in server is busy more than once, or asks for a code after being busy. It goes on to the code
   or the result. ([#188](https://github.com/paulstraw/slashplayed/issues/188))
