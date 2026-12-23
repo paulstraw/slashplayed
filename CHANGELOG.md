@@ -19,6 +19,10 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 ### Fixed
 
+- When Apple no longer accepts the Apple sign-in Slashplayed saved on your device, Slashplayed now says so
+  before the game starts, with the day it stops opening, **Sign In to Apple…**, and **Play Anyway**. Before,
+  the game started and the warning only showed on the start screen afterwards, so the app could stop opening
+  without you seeing it. ([#188](https://github.com/paulstraw/slashplayed/issues/188))
 - **Sign In to Apple…** on the device no longer stays on "Apple's server is busy, retrying…" forever when
   Apple's sign-in server is busy more than once, or asks for a code after being busy. It goes on to the code
   or the result. ([#188](https://github.com/paulstraw/slashplayed/issues/188))
