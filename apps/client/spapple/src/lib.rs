@@ -534,10 +534,17 @@ fn call(request: &[u8]) -> Value {
             Err(_) => Err(report!("a login answer without its fields")),
             Ok(req) => login_answer(req),
         },
-        Some("login_wait") => match waiting().take() {
-            None => Err(report!("no sign-in is waiting")),
-            Some(login) => login_wait(login),
-        },
+        // Taken out first: a temporary in a match's scrutinee lives until the match ends, so `match
+        // waiting().take()` held the lock through login_wait, whose next "busy" or code prompt locks it again
+        // and never returns (the screen stayed on "busy, retrying…": 1.13.1, issue #188). login_start and
+        // login_answer let go of it the same way.
+        Some("login_wait") => {
+            let login = waiting().take();
+            match login {
+                None => Err(report!("no sign-in is waiting")),
+                Some(login) => login_wait(login),
+            }
+        }
         Some("login_cancel") => {
             drop(waiting().take());
             Ok(json!({ "ok": true }))
@@ -593,4 +600,36 @@ pub extern "C" fn spapple_free(reply: *mut c_char) {
     let s = unsafe { CString::from_raw(reply) };
     let mut bytes = s.into_bytes();
     bytes.zeroize();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The "login_wait" op returns whatever the sign-in's next word is, never holding the sign-in's lock
+    /// while it waits: a second "busy" or a code prompt used to lock it again from inside the wait and hang
+    /// there (1.13.1, issue #188). One test, since both cases share the one global sign-in (LOGIN).
+    #[test]
+    fn login_wait_returns_on_each_next_word() {
+        for (next, step) in [(Event::Busy, "busy"), (Event::Done(json!({ "ok": true, "step": "done" })), "done")] {
+            // A sign-in whose task already sent `next`, then parked: its channels stay open, so the wait sees
+            // that word and nothing else.
+            let (events_tx, events) = mpsc::unbounded_channel();
+            events_tx.send(next).ok().unwrap();
+            let (answers, answers_rx) = mpsc::unbounded_channel();
+            let task = runtime().spawn(async move {
+                let _keep = (events_tx, answers_rx);
+                std::future::pending::<()>().await
+            });
+            *waiting() = Some(Login { events, answers, task });
+            // On a thread of its own, so a hang fails the test instead of stopping it.
+            let (done, reply) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = done.send(call(br#"{"op":"login_wait"}"#));
+            });
+            let reply = reply.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| panic!("login_wait hung after {step}"));
+            assert_eq!(reply["step"], step, "{reply}");
+            drop(waiting().take());
+        }
+    }
 }
