@@ -51,6 +51,8 @@ pub struct Shared {
     pub step: Option<Step>,
     /// The say() lines, for Details.
     pub lines: Vec<String>,
+    /// The names Copy Details leaves out, each with what it says instead (Event::Name).
+    pub names: Vec<(String, String)>,
     pub wait: Option<Wait>,
     pub progress: Option<u64>,
     /// What's on USB now, while the device is picked.
@@ -71,16 +73,17 @@ pub struct Shared {
 }
 
 impl Shared {
-    /// What Copy Details copies: the error and the lines, which hold no credential.
+    /// What Copy Details copies: the error and the lines, which hold no credential, without the names that can
+    /// be the person's own, since it's pasted into public issues. The screen keeps them.
     pub fn details(&self) -> String {
         let mut out = String::new();
         if let Some(Err(e)) = &self.outcome {
-            out.push_str(e);
+            out.push_str(&without(&self.names, e));
             out.push_str("\n\n");
         }
         for l in &self.lines {
             out.push_str("- ");
-            out.push_str(l);
+            out.push_str(&without(&self.names, l));
             out.push('\n');
         }
         out.push_str(&format!(
@@ -91,6 +94,27 @@ impl Shared {
         ));
         out
     }
+}
+
+/// `text` with each of `names` replaced where it stands as a word of its own: a device called "a" mustn't
+/// take the letter out of every other word.
+fn without(names: &[(String, String)], text: &str) -> String {
+    let in_word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some(c) = rest.chars().next() {
+        let name = names.iter().find(|(n, _)| rest.strip_prefix(n.as_str()).is_some_and(|after| !in_word(after.chars().next())));
+        match name {
+            Some((n, instead)) if !in_word(out.chars().next_back()) => {
+                out.push_str(instead);
+                rest = &rest[n.len()..];
+            }
+            _ => {
+                out.push(c);
+                rest = &rest[c.len_utf8()..];
+            }
+        }
+    }
+    out
 }
 
 pub type Handle = Arc<Mutex<Shared>>;
@@ -167,6 +191,15 @@ impl Frontend for Gui {
             Event::Say(line) => {
                 s.wait = None;
                 s.lines.push(line);
+            }
+            Event::Name { name, instead } => {
+                let name = name.trim();
+                // An iPhone still called "iPhone" names nobody.
+                if !name.is_empty() && !instead.ends_with(name) && !s.names.iter().any(|(n, _)| n == name) {
+                    s.names.push((name.into(), instead));
+                    // The longest first: a team can be "Alex Example" and the device "Alex".
+                    s.names.sort_by_key(|(n, _)| std::cmp::Reverse(n.len()));
+                }
             }
             Event::Wait(w) => s.wait = Some(w),
             Event::Progress(p) => s.progress = Some(p),

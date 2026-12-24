@@ -135,7 +135,8 @@ with the revoked certificate needs its own run again before Slashplayed opens th
 
 On a **free Apple ID**, the first time only, open **Settings > General > VPN & Device Management** on the
 device and trust your Apple ID, or the app won't open. Then open Slashplayed and tap a game to install it.
-**Copy Details** copies what the companion did, such as which team signed the app, for an issue.
+**Copy Details** copies what the companion did, for an issue. It says which team signed the app by its ID,
+and leaves out the team's name and your device's.
 
 ### Developer Mode
 
@@ -155,7 +156,8 @@ Keep it plugged in: the companion sees Developer Mode come on and finishes by it
 ### When something goes wrong
 
 The step that failed says why. **Try Again** starts the run over, from the device, and asks for your
-password again. **Copy Details** copies what happened, for an issue (it never holds your password). More is under [Troubleshooting](#troubleshooting).
+password again. **Copy Details** copies what happened, for an issue. It never holds your
+password, and it leaves out your team's name and your device's, which can be your own. More is under [Troubleshooting](#troubleshooting).
 
 ![Something went wrong: the sign-in step says the Apple ID or password is wrong, with Try Again and Copy Details](images/companion-error.png)
 
@@ -282,6 +284,7 @@ window's **Forget this computer's signing key…** does, and `slashplayed-cli --
 
 Something else? [Open an issue](https://github.com/paulstraw/slashplayed/issues/new/choose) with your
 system (Windows or Linux, and which), your device and its iOS or iPadOS version, whether the Apple ID is
-free or paid, and what **Copy Details** copied (or slashplayed-cli's output). Neither holds your password;
-check it for anything else you'd rather not share before posting it. More is in
+free or paid, and what **Copy Details** copied (or slashplayed-cli's output). Neither holds your password.
+slashplayed-cli's output, like **Details** in the window, does name your team and your device, which can be
+your own name. Check either for anything you'd rather not share before posting it. More is in
 [troubleshooting](troubleshooting.md).

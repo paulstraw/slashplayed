@@ -10,7 +10,8 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 - The companion for Windows and Linux says which teams are free and which are paid when your Apple ID has
   several, and has **Copy Details** when setup worked too, so you can show which team signed the app in a bug
-  report. ([#188](https://github.com/paulstraw/slashplayed/issues/188))
+  report. What it copies no longer holds your team's name or your device's, which can be your own.
+  ([#188](https://github.com/paulstraw/slashplayed/issues/188))
 
 ### Fixed
 

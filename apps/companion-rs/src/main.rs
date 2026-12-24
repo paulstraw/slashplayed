@@ -210,7 +210,7 @@ impl Frontend for Cli<'_> {
                     eprintln!("{line}");
                 }
             }
-            Event::Step(_) | Event::Progress(_) => {}
+            Event::Step(_) | Event::Progress(_) | Event::Name { .. } => {}
         }
     }
 
