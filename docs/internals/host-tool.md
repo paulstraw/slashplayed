@@ -39,7 +39,8 @@ device can't renew its own profiles:
    identities, against 4 of 18). So a login whose identity is refused makes a new one and tries again, six
    in all, without asking for the password again: nothing made from it has been sent by then. It doesn't
    once Apple has accepted the password, since a new identity would need another 2FA code. An anisette
-   server that goes quiet for 30 s while an identity is made ends the sign-in. GrandSlam
+   server that takes more than 30 s over a request, or goes quiet that long while an identity is made, ends
+   the sign-in. GrandSlam
    also answers 502, 503, or 504 now and then (issue #188), so the vendored isideload resends what's safe
    to (SRP init, apptokens, startMachineProvisioning), starts the rest over (a busy SRP "complete" from
    init, at most 2 runs before a 2FA code, since a wrong password's could count toward a lock, and 3 after

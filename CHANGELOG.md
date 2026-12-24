@@ -19,6 +19,8 @@ All notable changes to Slashplayed are documented here. The format is based on
   refuses some sign-ins this way, seemingly at random, before it looks at your password. Slashplayed now tries
   again by itself, up to six times in all, without asking for your password again, and says what happened in
   plain words if every try is refused. ([#188](https://github.com/paulstraw/slashplayed/issues/188))
+- Signing in to Apple no longer waits forever when the anisette server doesn't answer. It stops with an error
+  after 30 seconds.
 - Signing in to Apple no longer sends the version details Apple's sign-in server was answering with a 503.
   ([#188](https://github.com/paulstraw/slashplayed/issues/188))
 - With a paid Apple Developer Program team and Slashplayed's own VPN, the device's renewal no longer fails

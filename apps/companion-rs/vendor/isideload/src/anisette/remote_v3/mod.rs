@@ -34,8 +34,8 @@ const PROVISION_RUNS: u32 = 3;
 // most servers name "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0", which GrandSlam answers with a 503 (44 of 44
 // requests on 2026-12-24, against 0 of 74 with four others, alternating; issue #188).
 const CURRENT_USER_AGENT: &str = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0";
-// Slashplayed: how long provisioning waits for the anisette server's next word.
-#[cfg(feature = "tokio-mt")]
+// Slashplayed: how long the anisette server may take over one HTTP request, or provisioning's next word.
+#[cfg(any(feature = "tokio-mt", not(feature = "wasm")))]
 const SERVER_SILENCE: std::time::Duration = std::time::Duration::from_secs(30);
 
 pub struct RemoteV3AnisetteProvider {
@@ -89,9 +89,13 @@ impl RemoteV3AnisetteProvider {
                 .with(WasmProxyMiddleware::new(websocket_proxy))
                 .build())
         } else {
-            let client = ClientBuilder::new().build()?;
+            let client = ClientBuilder::new();
+            // Slashplayed: reqwest has no limit of its own, so a server that took the connection and said
+            // nothing held the sign-in forever.
+            #[cfg(not(feature = "wasm"))]
+            let client = client.timeout(SERVER_SILENCE);
 
-            Ok(MwClientBuilder::new(client).build())
+            Ok(MwClientBuilder::new(client.build()?).build())
         }
     }
 
@@ -204,7 +208,8 @@ impl RemoteV3AnisetteProvider {
             .header(CONTENT_TYPE, "application/json")
             .body(body.to_string())
             .send()
-            .await?
+            .await
+            .context("Failed to request /v3/get_headers from anisette server")?
             .error_for_status()?
             .json::<AnisetteHeaders>()
             .await?;

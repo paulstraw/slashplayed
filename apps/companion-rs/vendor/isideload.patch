@@ -65,13 +65,29 @@ diff -ruN a/isideload/src/anisette/remote_v3/mod.rs b/isideload/src/anisette/rem
 +// most servers name "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0", which GrandSlam answers with a 503 (44 of 44
 +// requests on 2026-12-24, against 0 of 74 with four others, alternating; issue #188).
 +const CURRENT_USER_AGENT: &str = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0";
-+// Slashplayed: how long provisioning waits for the anisette server's next word.
-+#[cfg(feature = "tokio-mt")]
++// Slashplayed: how long the anisette server may take over one HTTP request, or provisioning's next word.
++#[cfg(any(feature = "tokio-mt", not(feature = "wasm")))]
 +const SERVER_SILENCE: std::time::Duration = std::time::Duration::from_secs(30);
  
  pub struct RemoteV3AnisetteProvider {
      pub state: Option<AnisetteState>,
-@@ -116,6 +125,19 @@
+@@ -80,9 +89,13 @@
+                 .with(WasmProxyMiddleware::new(websocket_proxy))
+                 .build())
+         } else {
+-            let client = ClientBuilder::new().build()?;
++            let client = ClientBuilder::new();
++            // Slashplayed: reqwest has no limit of its own, so a server that took the connection and said
++            // nothing held the sign-in forever.
++            #[cfg(not(feature = "wasm"))]
++            let client = client.timeout(SERVER_SILENCE);
+ 
+-            Ok(MwClientBuilder::new(client).build())
++            Ok(MwClientBuilder::new(client.build()?).build())
+         }
+     }
+ 
+@@ -116,6 +129,19 @@
          self.client_info_override = client_info_override;
          self
      }
@@ -91,7 +107,17 @@ diff -ruN a/isideload/src/anisette/remote_v3/mod.rs b/isideload/src/anisette/rem
  }
  
  #[cfg_attr(feature = "wasm", async_trait::async_trait(?Send))]
-@@ -237,9 +259,24 @@
+@@ -182,7 +208,8 @@
+             .header(CONTENT_TYPE, "application/json")
+             .body(body.to_string())
+             .send()
+-            .await?
++            .await
++            .context("Failed to request /v3/get_headers from anisette server")?
+             .error_for_status()?
+             .json::<AnisetteHeaders>()
+             .await?;
+@@ -237,9 +264,24 @@
          let state = self.state.as_mut().ok_or_report()?;
          if !state.is_provisioned() {
              info!("Provisioning required...");
@@ -119,7 +145,7 @@ diff -ruN a/isideload/src/anisette/remote_v3/mod.rs b/isideload/src/anisette/rem
          }
          let buf = Vec::new();
          let mut writer = std::io::BufWriter::new(buf);
-@@ -307,8 +344,15 @@
+@@ -307,8 +349,15 @@
          debug!("Connected to provisioning socket");
  
          loop {
@@ -137,7 +163,7 @@ diff -ruN a/isideload/src/anisette/remote_v3/mod.rs b/isideload/src/anisette/rem
  
              let text = match msg {
                  WsMessage::Close => bail!("Provisioning socket closed unexpectedly"),
-@@ -342,6 +386,7 @@
+@@ -342,6 +391,7 @@
                              &body,
                              Some(Self::provisioning_headers(state).await?),
                              None,
@@ -145,7 +171,7 @@ diff -ruN a/isideload/src/anisette/remote_v3/mod.rs b/isideload/src/anisette/rem
                          )
                          .await
                          .context("Failed to send start provisioning request")?;
-@@ -374,6 +419,7 @@
+@@ -374,6 +424,7 @@
                              &body,
                              Some(Self::provisioning_headers(state).await?),
                              None,

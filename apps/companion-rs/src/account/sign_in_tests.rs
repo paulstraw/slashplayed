@@ -34,14 +34,15 @@ struct Seen {
 }
 
 /// Apple and the anisette server on one port. The inits get `script`'s answers in order, the last one repeated;
-/// every "complete" is told the password is wrong.
+/// every "complete" is told the password is wrong. The anisette server never answers a request for `silent`, if
+/// that's a path.
 struct Fake {
     url: String,
     seen: Arc<Mutex<Seen>>,
 }
 
 impl Fake {
-    async fn start(script: &'static [Init], silent_anisette: bool) -> Self {
+    async fn start(script: &'static [Init], silent: &'static str) -> Self {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -50,23 +51,22 @@ impl Fake {
         tokio::spawn(async move {
             loop {
                 let (socket, _) = listener.accept().await.unwrap();
-                tokio::spawn(answer(socket, script, silent_anisette, log.clone()));
+                tokio::spawn(answer(socket, script, silent, log.clone()));
             }
         });
         Self { url, seen }
     }
 
     /// An account that signs in here as sign_in's does, and where its anisette state is kept.
-    async fn account(&self) -> (AppleAccount, MemoryStorage) {
+    async fn account(&self) -> Result<(AppleAccount, MemoryStorage), Report> {
         let storage = MemoryStorage::default();
         let provider = RemoteV3AnisetteProvider::new(&self.url, Box::new(storage.clone()), "0".into()).unwrap();
         let account = AppleAccount::builder("x@example.invalid")
-            .anisette_provider(provider.claim_server_model().await.unwrap())
+            .anisette_provider(provider.claim_server_model().await?)
             .proxy_url(Some(format!("{}/?apple=", self.url)))
             .build()
-            .await
-            .unwrap();
-        (account, storage)
+            .await?;
+        Ok((account, storage))
     }
 }
 
@@ -75,12 +75,12 @@ async fn log_in(account: &mut AppleAccount) -> Report {
     account.login(&crate::flow::fake::password(), code).await.expect_err("the fake never lets anyone in")
 }
 
-async fn answer(mut socket: TcpStream, script: &[Init], silent_anisette: bool, seen: Arc<Mutex<Seen>>) {
+async fn answer(mut socket: TcpStream, script: &[Init], silent: &str, seen: Arc<Mutex<Seen>>) {
     // Peeked, since a WebSocket's handshake is tungstenite's to read. Its request comes in one piece.
     let mut start = [0; 64];
     let n = socket.peek(&mut start).await.unwrap();
     if String::from_utf8_lossy(&start[..n]).starts_with("GET /v3/provisioning_session") {
-        return provision(socket, silent_anisette).await;
+        return provision(socket, silent == "/v3/provisioning_session").await;
     }
     let mut request = Vec::new();
     let (head, body) = loop {
@@ -95,6 +95,9 @@ async fn answer(mut socket: TcpStream, script: &[Init], silent_anisette: bool, s
         }
     };
     let path = head.lines().next().unwrap().to_string();
+    if !silent.is_empty() && path.contains(silent) {
+        return say_nothing().await;
+    }
     let reply = if path.contains("/v3/client_info") {
         // As mac-ani.jkcoxson.com answered on 2026-12-24.
         r#"{"client_info":"<Mac15,7> <macOS;27.0;26A5378j> <com.apple.AuthKit/1 (com.apple.akd/1.0)>","user_agent":"akd/1.0 CFNetwork/811.5.4"}"#.into()
@@ -155,13 +158,18 @@ fn apple(path: &str, body: &[u8], script: &[Init], seen: &Mutex<Seen>) -> String
     String::from_utf8(out).unwrap()
 }
 
+/// Holds a connection open. From here nothing is left to happen but the client's own timer, which paused time
+/// runs at once.
+async fn say_nothing() {
+    tokio::time::pause();
+    std::future::pending().await
+}
+
 /// The anisette server's side of making an identity.
 async fn provision(socket: TcpStream, silent: bool) {
     let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
     if silent {
-        // From here nothing is left to happen but the client's own timer, which paused time runs at once.
-        tokio::time::pause();
-        return std::future::pending().await;
+        return say_nothing().await;
     }
     for ask in [
         r#"{"result":"GiveIdentifier"}"#,
@@ -179,8 +187,8 @@ async fn provision(socket: TcpStream, silent: bool) {
 /// device's renewals need it). The wrong password that follows is sent once.
 #[tokio::test]
 async fn a_refused_identity_is_replaced() {
-    let fake = Fake::start(&[Init::Error(-29004), Init::Error(-29004), Init::Challenge], false).await;
-    let (mut account, storage) = fake.account().await;
+    let fake = Fake::start(&[Init::Error(-29004), Init::Error(-29004), Init::Challenge], "").await;
+    let (mut account, storage) = fake.account().await.unwrap();
     let said = Arc::new(AtomicUsize::new(0));
     let counter = said.clone();
     account.grandslam_client.set_on_busy(Some(Arc::new(move |_| {
@@ -203,8 +211,8 @@ async fn a_refused_identity_is_replaced() {
 /// It gives up after six identities, never having sent anything made from the password, and says what happened.
 #[tokio::test]
 async fn six_refused_identities_end_the_sign_in() {
-    let fake = Fake::start(&[Init::Error(-29004)], false).await;
-    let e = log_in(&mut fake.account().await.0).await;
+    let fake = Fake::start(&[Init::Error(-29004)], "").await;
+    let e = log_in(&mut fake.account().await.unwrap().0).await;
     let said = sign_in_error(e).to_string();
     assert!(said.contains(REFUSED), "{said}");
     let seen = fake.seen.lock().unwrap();
@@ -216,22 +224,31 @@ async fn six_refused_identities_end_the_sign_in() {
 /// for that identity.
 #[tokio::test]
 async fn only_a_refused_identity_before_the_password_is_replaced() {
-    let fake = Fake::start(&[Init::Error(-20101)], false).await;
-    log_in(&mut fake.account().await.0).await;
+    let fake = Fake::start(&[Init::Error(-20101)], "").await;
+    log_in(&mut fake.account().await.unwrap().0).await;
     assert_eq!(fake.seen.lock().unwrap().inits.len(), 1);
 
-    let fake = Fake::start(&[Init::Error(-29004)], false).await;
-    let (mut account, _) = fake.account().await;
+    let fake = Fake::start(&[Init::Error(-29004)], "").await;
+    let (mut account, _) = fake.account().await.unwrap();
     account.spd = Some(Dictionary::new());
     assert!(identity_refused(&log_in(&mut account).await));
     assert_eq!(fake.seen.lock().unwrap().inits.len(), 1);
 }
 
-/// An anisette server that takes the connection and then says nothing ends the sign-in, rather than hang it.
+/// An anisette server that takes a request and then says nothing ends the sign-in, whichever request it is.
 #[tokio::test]
 async fn a_silent_anisette_server_ends_the_sign_in() {
-    let fake = Fake::start(&[Init::Challenge], true).await;
-    let (mut account, _) = fake.account().await;
-    let e = tokio::time::timeout(Duration::from_secs(600), log_in(&mut account)).await.expect("it hung");
-    assert!(e.to_string().contains("stopped answering"), "{e}");
+    for silent in ["/v3/client_info", "/v3/provisioning_session", "/v3/get_headers"] {
+        let fake = Fake::start(&[Init::Challenge], silent).await;
+        let sign_in = async {
+            match fake.account().await {
+                Ok((mut account, _)) => log_in(&mut account).await,
+                Err(e) => e,
+            }
+        };
+        let e = tokio::time::timeout(Duration::from_secs(600), sign_in).await.unwrap_or_else(|_| panic!("it hung at {silent}"));
+        assert!(e.to_string().contains("anisette server"), "{silent}: {e}");
+        assert_eq!(fake.seen.lock().unwrap().inits.len(), 0);
+        tokio::time::resume();
+    }
 }

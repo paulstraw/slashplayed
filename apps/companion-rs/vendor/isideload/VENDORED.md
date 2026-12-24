@@ -43,7 +43,7 @@ repository, the folder that holds `isideload/`, applies it and gives this copy):
   (`new_identity`) when SRP init is refused with it, six in all, only until Apple has accepted the password,
   telling the `BusyCallback` each time; `identity_refused` finds it in an error. `claim_server_model` claims
   the anisette server's own Mac as GrandSlam takes it. Provisioning fails when the anisette server hangs up
-  or says nothing for 30 s; upstream waited forever.
+  or says nothing for 30 s, and so does an HTTP request to it that takes longer; upstream waited forever.
 - **src/dev/teams.rs:** a team's `memberships`, and `is_free` from them.
 
 Nothing else in the sign-in, anisette, or developer-services code changed. `scripts/check-tree.sh` fails if
