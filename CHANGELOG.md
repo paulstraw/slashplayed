@@ -6,6 +6,20 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- With a paid Apple Developer Program team and Slashplayed's own VPN, the device's renewal no longer fails
+  when only the signing profiles are about to end. It refused the VPN's own profile. The certificate usually
+  ends first, and that still needs the companion.
+
+## [1.14.0] - 2026-12-23
+
+**If you use a free Apple ID, sign in to Apple again on your device after updating**, so Slashplayed can
+keep renewing its signing. Apple has stopped accepting some of the Apple sign-ins Slashplayed saved, and
+when that happens the app stops opening once its signing runs out. Tap the gear on the start screen, then
+**Sign In to Apple…** under Signing. If that button isn't there, tap **Forget Apple Token** first, or run
+Slashplayed Companion again instead.
+
 ### Added
 
 - Slashplayed keeps a record of each signing renewal in its folder in the Files app (`sprenew.log`), so you
@@ -19,9 +33,10 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 ### Fixed
 
-- With a paid Apple Developer Program team and Slashplayed's own VPN, the device's renewal no longer fails
-  when only the signing profiles are about to end. It refused the VPN's own profile. The certificate usually
-  ends first, and that still needs the companion.
+- When Apple no longer accepts the Apple sign-in Slashplayed saved on your device, Slashplayed now says so
+  before the game starts, with the day it stops opening, **Sign In to Apple…**, and **Play Anyway**. Before,
+  the game started and the warning only showed on the start screen afterwards, so the app could stop opening
+  without you seeing it. ([#188](https://github.com/paulstraw/slashplayed/issues/188))
 - **Sign In to Apple…** on the device no longer stays on "Apple's server is busy, retrying…" forever when
   Apple's sign-in server is busy more than once, or asks for a code after being busy. It goes on to the code
   or the result. ([#188](https://github.com/paulstraw/slashplayed/issues/188))

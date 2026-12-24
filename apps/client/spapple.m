@@ -455,6 +455,15 @@ static void signed_out(void) {
     if ([read_state(&until) isEqual:@"signedin"]) write_state(@"signin", until, until, @"token-forgotten");
 }
 
+// When the app stops opening, in the person's words and their own day: "later today", "tomorrow", "on <date>".
+static NSString *when_text(NSDate *until) {
+    if (!until) return @"soon";
+    if ([NSCalendar.currentCalendar isDateInToday:until]) return @"later today";
+    if ([NSCalendar.currentCalendar isDateInTomorrow:until]) return @"tomorrow";
+    return [@"on " stringByAppendingString:[NSDateFormatter localizedStringFromDate:until dateStyle:NSDateFormatterMediumStyle
+                                                                        timeStyle:NSDateFormatterNoStyle]];
+}
+
 // What the start screen says under the games about the renewal, from Library/sprenew.txt: nothing when it's
 // fine (or nothing's been tried yet), else why the app may stop opening, with the day, in the person's words.
 NSString *sp_profiles_note(void) {
@@ -463,11 +472,7 @@ NSString *sp_profiles_note(void) {
     if (!word || [word isEqual:@"ok"]) return nil;
     if ([word isEqual:@"signedin"])
         return @"You’re signed in to Apple. Slashplayed renews its signing the next time a game starts.";
-    NSString *when = @"soon";
-    if (until && [NSCalendar.currentCalendar isDateInToday:until]) when = @"later today";
-    else if (until && [NSCalendar.currentCalendar isDateInTomorrow:until]) when = @"tomorrow";
-    else if (until) when = [@"on " stringByAppendingString:[NSDateFormatter localizedStringFromDate:until dateStyle:NSDateFormatterMediumStyle
-                                                                                            timeStyle:NSDateFormatterNoStyle]];
+    NSString *when = when_text(until);
     if ([word isEqual:@"resign"])
         return [NSString stringWithFormat:@"Slashplayed’s signing certificate runs out, so it stops opening %@. Before then, "
                                           @"run Slashplayed Companion again on the computer you set it up with.", when];
@@ -506,6 +511,11 @@ static BOOL token_refused(NSNumber *code, NSNumber *http) {
     return c == 1100 || c == 1101 || c == 401 || (c <= -22000 && c > -23000);
 }
 
+// This launch's renewal, for sp_profiles_warn: whether Apple refused the token just now, and the day the app
+// stops opening.
+static BOOL refused_now;
+static NSDate *refused_until;
+
 // Every launch of a game, before the helper attaches: when the app's profiles have less than 5 days left
 // (SP_RENEW=now: whatever's left; SP_RENEW=off: never), new ones from Apple with the keychain's token, installed
 // by the helper, with copies kept in Library/spprofiles. It never stops the launch: the profiles still have
@@ -513,6 +523,7 @@ static BOOL token_refused(NSNumber *code, NSNumber *http) {
 void sp_profiles_renew(void (^pump)(double)) {
     NSString *mode = NSProcessInfo.processInfo.environment[@"SP_RENEW"];
     if ([mode isEqual:@"off"]) return;
+    refused_now = NO;
     prune_copies();
     NSDate *until = sp_profile_expiry();
     double left = until ? until.timeIntervalSinceNow : 0;
@@ -590,6 +601,7 @@ void sp_profiles_renew(void (^pump)(double)) {
         NSString *reason = [NSString stringWithFormat:@"%@%@%@", refused ? @"token-refused" : @"request-failed",
                             code ? [NSString stringWithFormat:@" code=%@", code] : @"", http ? [NSString stringWithFormat:@" http=%@", http] : @""];
         write_state(refused ? @"signin" : @"failed", until, until, reason);
+        refused_now = refused, refused_until = until;
         return;
     }
     say([NSString stringWithFormat:@"Apple's profiles in %.2f s%@", CFAbsoluteTimeGetCurrent() - t,
@@ -842,4 +854,119 @@ UIViewController *sp_apple_signin(void (^done)(BOOL signedIn)) {
         close, close);
     weak = screen;
     return screen;
+}
+
+// ---- The warning before a game starts
+//
+// Right after this launch's renewal, before the helper attaches: when Apple refused the saved token just now,
+// the person is told before the game starts, not on the start screen they may never see again before the
+// signing runs out (issue #188: a refusal with a day left, the game played, the start screen up for 2 s, and
+// the app gone the next day). The note under the logo says the same, but only on the next start screen. Only
+// a refusal: Apple or the network being slow or down ("failed") retries by itself, and a device with no
+// token at all (a Mac companion's install) renews from the Mac. Not on every launch: the first one that finds
+// the refusal, then each one in the last 2 days: "first" is the first one the alert was seen on for that day
+// (sp_renew_warned in the app's defaults, written once it's up), so an alert that didn't show, or a refusal an
+// older build recorded, is warned of again. The dialog goes up as the Battle.net sign-in's screen does
+// (splogin.m), unanimated, on the scene, starting UIKit first on visionOS when the launch named a game. Sign
+// In to Apple… opens the launcher's own sign-in, and a token it keeps is renewed with at once; Play Anyway
+// goes on. Every way out goes on to the game: nothing here can stop the launch, and nothing is left presented
+// over the screens that follow (the VPN's and the pairing's).
+void (^sp_launch_uikit(void))(double);  // launcher.m
+UIViewController *sp_scene_root(void);  // spvpn.m
+
+static const double warn_daily_within = 2 * 86400;
+static NSString *const warned_key = @"sp_renew_warned";
+
+// Dismisses `vc` if it's still presented and waits for it to go (5 s at most): nothing else can be presented
+// over the scene until it has.
+static void dismiss_wait(UIViewController *vc, void (^pump)(double)) {
+    if (vc.presentingViewController) [vc dismissViewControllerAnimated:NO completion:nil];
+    for (double end = CFAbsoluteTimeGetCurrent() + 5; vc.presentingViewController && CFAbsoluteTimeGetCurrent() < end;) pump(0.05);
+}
+
+// Presents `vc` on `root`, unanimated, and waits for it to be up (5 s at most). NO, with it dismissed again,
+// when UIKit refused it.
+static BOOL present_wait(UIViewController *root, UIViewController *vc, void (^pump)(double)) {
+    __block BOOL shown = NO;
+    [root presentViewController:vc animated:NO completion:^{ shown = YES; }];
+    for (double end = CFAbsoluteTimeGetCurrent() + 5; !shown && CFAbsoluteTimeGetCurrent() < end;) pump(0.05);
+    if (shown && vc.presentingViewController) return YES;
+    dismiss_wait(vc, pump);
+    return NO;
+}
+
+// The alert's title words for the day: "Today", "Tomorrow", "on <date>", "Soon".
+static NSString *stops_title(NSDate *until) {
+    if (!until) return @"Soon";
+    if ([NSCalendar.currentCalendar isDateInToday:until]) return @"Today";
+    if ([NSCalendar.currentCalendar isDateInTomorrow:until]) return @"Tomorrow";
+    return when_text(until);
+}
+
+void sp_profiles_warn(void (^*pump)(double)) {
+    if (!refused_now) return;
+    refused_now = NO;
+    NSDate *until = refused_until;
+    BOOL soon = !until || until.timeIntervalSinceNow < warn_daily_within;
+    NSString *warned = [NSUserDefaults.standardUserDefaults stringForKey:warned_key];
+    if (!soon && until && [warned isEqual:iso(until)]) {
+        say(@"the token is still refused; the start screen says so (this day's alert was already seen)");
+        return;
+    }
+    void (^ui)(double) = sp_launch_uikit();
+    UIViewController *root = ui ? sp_scene_root() : nil;
+    if (!root) {
+        say(@"no screen to warn on that the token is refused");
+        return;
+    }
+    *pump = ui;
+    NSString *noun = sp_device_noun();
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:[NSString stringWithFormat:@"Slashplayed Stops Opening %@", stops_title(until)]
+                         message:[NSString stringWithFormat:@"Apple no longer accepts the Apple sign-in Slashplayed saved on this %@, so it "
+                                                            @"can’t renew its signing, and stops opening %@. Sign in to Apple again to keep it "
+                                                            @"opening, or before then run Slashplayed Companion again on the computer you set "
+                                                            @"it up with.", noun, when_text(until)]
+                  preferredStyle:UIAlertControllerStyleAlert];
+    // Light, explicitly: Dark's message over the black scene measured 3.15:1 (#6D6D6D on #202020, the iPhone
+    // 13 Pro, 2026-12-23), under 4.5:1, and unset it follows the system's Dark Mode.
+    alert.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+    __block NSString *chose = nil;
+    UIAlertAction *signIn = [UIAlertAction actionWithTitle:@"Sign In to Apple…" style:UIAlertActionStyleDefault
+                                                   handler:^(UIAlertAction *a) { chose = @"sign-in"; }];
+    [alert addAction:signIn];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Play Anyway" style:UIAlertActionStyleCancel
+                                            handler:^(UIAlertAction *a) { chose = @"play"; }]];
+    alert.preferredAction = signIn;
+    if (!present_wait(root, alert, *pump)) {
+        say([NSString stringWithFormat:@"the warning didn't show (the root presents %@); the game starts", root.presentedViewController]);
+        return;
+    }
+    if (until) [NSUserDefaults.standardUserDefaults setObject:iso(until) forKey:warned_key];
+    say([NSString stringWithFormat:@"warning: the token is refused and the app stops opening %@", until ? day(until) : @"on an unknown day"]);
+    while (!chose) (*pump)(0.1);
+    // The alert dismisses itself on a tap; until it's gone, nothing else can be presented.
+    dismiss_wait(alert, *pump);
+    say([@"warning: " stringByAppendingString:[chose isEqual:@"play"] ? @"played anyway" : @"signing in to Apple"]);
+    if ([chose isEqual:@"play"]) return;
+    __block BOOL done = NO, kept = NO;
+    UIViewController *screen = sp_apple_signin(^(BOOL signedIn) { kept = signedIn, done = YES; });
+    if (!present_wait(root, screen, *pump)) {
+        say([NSString stringWithFormat:@"warning: the sign-in didn't show (the root presents %@); the game starts",
+             root.presentedViewController]);
+        [root.view becomeFirstResponder];
+        return;
+    }
+    while (!done) (*pump)(0.1);
+    dismiss_wait(screen, *pump);
+    // The input view (spevent.m) takes the keys back.
+    [root.view becomeFirstResponder];
+    if (!kept) {
+        say(@"warning: the sign-in closed without a token; the game starts");
+        return;
+    }
+    // The new token, at once: the profiles still have days at most, and the helper installs them on the attach's tunnel.
+    // Whatever it finds goes to sprenew.txt and the history as any launch's does, and the game starts either way;
+    // nothing here says it worked (the sign-in's own screen said only that the sign-in did).
+    sp_profiles_renew(*pump);
 }

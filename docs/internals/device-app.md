@@ -154,7 +154,17 @@ measured. Each outcome, including the launches that had nothing to renew, is als
 `Documents/sprenew.log` (the last 200: the time, the word, the date after and before, and the reason's
 kind, with Apple's error number and HTTP status but never the problem's text, which names team and bundle
 IDs). It's in `Documents/` so a person whose app won't open can share it from Files, and the console
-logs' rotation never touches it; Pull Device Logs and Export Diagnostics fetch both files. Without a token and with no sign-in on the
+logs' rotation never touches it; Pull Device Logs and Export Diagnostics fetch both files.
+
+When a launch's renewal finds Apple refusing the token (`signin` from a refusal, not a missing token), a
+dialog says so before the game starts (`sp_profiles_warn`, between the renewal and the attach): the day the
+app stops opening, **Sign In to Apple…** (the launcher's sign-in, below; a token it keeps is renewed with
+at once), and **Play Anyway**. The start screen's note says the same, but only once it's opened again,
+which a player may not do before the signing runs out (issue #188). It shows on the first launch that finds
+the refusal, then on each one in the last 2 days, never for a renewal that failed on a slow or offline
+network or Apple's side (`failed`), which the next launch retries. It's presented on the scene as the
+Battle.net sign-in's screen is (`splogin.m`), so a launch that named a game starts UIKit for it early on
+visionOS. Without a token and with no sign-in on the
 device (a Mac companion's install), nothing is renewed and the companion re-signs as before.
 
 **The launcher's Apple sign-in** is the token's other source, opt-in: the Mac companion signs through
