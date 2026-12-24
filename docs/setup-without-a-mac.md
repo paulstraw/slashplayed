@@ -109,10 +109,11 @@ Then type the code Apple sends to your Apple devices (allow the sign-in on one o
 
 ![Enter the code: a code field, Continue, and Text me instead, Resend, and Cancel, with the numbers to text](images/companion-code.png)
 
-If the Apple ID has several teams, pick the one that should sign Slashplayed. With one team, this screen
-doesn't show.
+If the Apple ID has several teams, pick the one that should sign Slashplayed. Each says whether it's free or
+paid, when Apple's answer does: a free team's signing lasts 7 days at a time, a paid team's a year. With one
+team, this screen doesn't show.
 
-![Pick a team: a personal team and a company team](images/companion-team.png)
+![Pick a team: a free personal team and a paid company team](images/companion-team.png)
 
 ### Installing
 
@@ -134,6 +135,7 @@ with the revoked certificate needs its own run again before Slashplayed opens th
 
 On a **free Apple ID**, the first time only, open **Settings > General > VPN & Device Management** on the
 device and trust your Apple ID, or the app won't open. Then open Slashplayed and tap a game to install it.
+**Copy Details** copies what the companion did, such as which team signed the app, for an issue.
 
 ### Developer Mode
 
@@ -148,7 +150,7 @@ Keep it plugged in: the companion sees Developer Mode come on and finishes by it
 
 ![One more step: Slashplayed is installed, but Developer Mode is off on Alex's iPhone, with the steps to turn it on](images/companion-developer-mode.png)
 
-![All set: Slashplayed is on Alex's iPhone, with the free Apple ID's reminder to trust it in VPN & Device Management](images/companion-done.png)
+![All set: Slashplayed is on Alex's iPhone, with the free Apple ID's reminder to trust it in VPN & Device Management, Done, and Copy Details](images/companion-done.png)
 
 ### When something goes wrong
 
@@ -247,6 +249,10 @@ window's **Forget this computer's signing key…** does, and `slashplayed-cli --
 - **The sign-in fails with -80045 or "This action cannot be completed at this time":** the anisette
   server was refused. Try again later, or another server: in the window's **Anisette server**, or with
   slashplayed-cli's `--anisette`.
+- **The sign-in fails with -29004 or "possible environment mismatch":** Apple refuses some sign-ins from
+  tools like Slashplayed, seemingly at random, before it looks at your password. Slashplayed tries up to
+  six times by itself. If it still fails, wait a few minutes and try again. Changing the anisette server
+  isn't known to help. Versions 1.14.0 and earlier try only once: update Slashplayed.
 - **The sign-in fails with "503 Service Temporarily Unavailable" from grandslam, or says Apple's sign-in
   server answered 502, 503, or 504:** that's Apple's sign-in server, not the anisette server or your
   password, so changing servers doesn't help. It's often busy for a while. Slashplayed tries again by

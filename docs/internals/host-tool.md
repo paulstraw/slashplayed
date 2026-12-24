@@ -29,16 +29,25 @@ device can't renew its own profiles:
    `slashplayed-cli` ends with them in its closing lines.
 3. **The Apple ID** (`src/account.rs`), through the vendored isideload: GSA over SRP, 2FA, anisette from
    `mac-ani.jkcoxson.com` by default (`--anisette`, or the window's **Anisette server**, for another),
-   claiming iloader 2.4.2's fixed client identity (`<MacBookPro13,3> <Mac OS X;…>`; GrandSlam's login has
-   answered 503 to a `<macOS;…>` one since about 2026-11-20) unless `--server-client-info`. GrandSlam
+   claiming the Mac that server says it is, with two changes (`claim_server_model`) unless
+   `--server-client-info`: the OS name is `Mac OS X`, since GrandSlam's login has answered 503 to a
+   `<macOS;…>` one since about 2026-11-20, and the User-Agent is macOS 27.2's `akd`, since the one most
+   servers name got a 503 on every request tried (44 of 44, against 0 of 74 with four others, 2026-12-24).
+   Since about 2026-12-21 GrandSlam also refuses many new device identities at SRP init with -29004
+   ("possible environment mismatch"), seemingly at random, and a refused one stays refused: 21 of 55 made
+   that day, on every server tried. A model that isn't the server's was refused more often (11 of 18 new
+   identities, against 4 of 18). So a login whose identity is refused makes a new one and tries again, six
+   in all, without asking for the password again: nothing made from it has been sent by then. It doesn't
+   once Apple has accepted the password, since a new identity would need another 2FA code. An anisette
+   server that goes quiet for 30 s while an identity is made ends the sign-in. GrandSlam
    also answers 502, 503, or 504 now and then (issue #188), so the vendored isideload resends what's safe
    to (SRP init, apptokens, startMachineProvisioning), starts the rest over (a busy SRP "complete" from
    init, at most 2 runs before a 2FA code, since a wrong password's could count toward a lock, and 3 after
    it; a busy provisioning from its start, at most 3), never replays the 2FA or developer-services
    requests, and waits 0.4 s doubling to 4 s with jitter (or Retry-After; 2 to 4 s before each login
    restart, for a short burst of 503s to pass), at most 60 s in all; the run
-   says "Apple's server is busy, retrying…" once while it waits, and a sign-in that still fails says it was
-   Apple's server, not the password (VENDORED.md). The password
+   says "Apple's server isn't taking the sign-in yet, retrying…" once while it waits or makes a new
+   identity, and a sign-in that still fails says it was Apple's side, not the password (VENDORED.md). The password
    is typed, used for the one login, and zeroed. The whole login lives in memory and ends with the
    process, so each run asks again. No tracing subscriber is installed, and `DEBUG_SENSITIVE` is cleared
    at start.
@@ -61,7 +70,8 @@ device can't renew its own profiles:
    - The profiles (the app's, the helper's, and with the tunnel the tunnel's) are downloaded and checked:
      application-identifier, the device, our certificate, and the entitlements.
    - Free or paid is the profile's call (`IsFreeProvisioningProfile`, or a 7-day life): listTeams has no
-     flag for it.
+     flag for it. The team picker's "free" or "paid" is a hint from the team's type and its membership's
+     name (`DeveloperTeam::is_free`), left out when they don't say, and nothing else depends on it.
 5. **Signing** (`src/sign.rs`, `zsign/`): zsign, compiled in by the spzsign crate (`zsign/build.rs`) from
    the source `scripts/build-zsign.sh source` patches, with OpenSSL 3.5 from openssl-src. It's a crate of
    its own, at a fixed version, so a release's version bump doesn't rebuild OpenSSL.

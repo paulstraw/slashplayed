@@ -231,6 +231,32 @@ fn the_anisette_server_can_be_changed() {
     assert!(calls.contains(&"anisette https://ani.example.org".to_string()), "{calls:?}");
 }
 
+/// Copy Details is there when a run worked too, and what it copies says which team and holds nothing typed: not
+/// the password, the code, or the Apple ID.
+#[test]
+fn copy_details_after_a_run_that_worked() {
+    use eframe::egui::OutputCommand;
+    let mut h = window(Fake::default);
+    sign_in(&mut h);
+    wait_for(&mut h, "Code from your Apple device");
+    type_into(&mut h, "Code from your Apple device", "123456");
+    h.get_by_label("Continue").click();
+    wait_for(&mut h, "All set");
+    h.get_by_label("Copy Details").click();
+    let copied = (0..5).find_map(|_| {
+        h.step();
+        h.output().platform_output.commands.iter().find_map(|c| match c {
+            OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+    });
+    let copied = copied.expect("nothing was copied");
+    assert!(copied.contains("team Team T1 (T1)") && copied.contains("Slashplayed Companion"), "{copied}");
+    for typed in [password().as_str(), "123456", "x@example.com"] {
+        assert!(!copied.contains(typed), "Copy Details holds something typed");
+    }
+}
+
 #[test]
 fn every_drill_state_opens() {
     for state in super::drill::STATES {
@@ -246,7 +272,7 @@ fn every_drill_state_opens() {
             "team" => "Pick a team",
             "installing" | "cert-limit" | "busy" => "Installing",
             "done" | "paired" => "All set",
-            "error" | "error-unavailable" => "Something went wrong",
+            "error" | "error-unavailable" | "error-refused" => "Something went wrong",
             other => panic!("no title for the drill state {other}"),
         };
         assert!(h.query_by_label(title).is_some(), "{state}: not the {title:?} screen");

@@ -727,6 +727,10 @@ static NSString *signin_problem(NSDictionary *reply) {
     long code = [reply[@"code"] isKindOfClass:NSNumber.class] ? [reply[@"code"] longValue] : 0;
     NSString *message = [reply[@"message"] isKindOfClass:NSString.class] ? reply[@"message"] : nil;
     if (code == -20101 || code == -22406) return @"Apple didn’t accept that Apple ID and password.";
+    // Every device identity it tried (isideload's LOGIN_IDENTITIES) was refused, before the password was looked at.
+    if (code == -29004)
+        return @"Apple refused this sign-in (error -29004). It refuses some at random from tools like Slashplayed: it isn’t "
+               @"your password or your account. Wait a few minutes, then try again.";
     if (code == -80045) return @"Apple refused the anisette server. Try again later, or another server.";
     if (message.length) return [NSString stringWithFormat:@"Apple said: %@", message];
     // GrandSlam unavailable once isideload's retries ran out (issue #188). Not "busy" for certain (November's
@@ -791,9 +795,10 @@ UIViewController *sp_apple_signin(void (^done)(BOOL signedIn)) {
             if (screen) sp_apple_screen_show(screen, @{@"step": @"form", @"status": signin_problem(reply)});
             return;
         }
-        // isideload waiting out a busy GrandSlam: said on the screen, then the next step is waited for.
+        // isideload waiting out a busy GrandSlam, or making a new device identity after a refused one: said on
+        // the screen, then the next step is waited for.
         if ([reply[@"step"] isEqual:@"busy"]) {
-            signin_say(@"Apple's server is busy; retrying");
+            signin_say(@"Apple isn't taking the sign-in yet; retrying");
             if (screen) sp_apple_screen_show(screen, reply);
             void (^wait)(NSDictionary *) = again;
             if (wait) wait(@{@"op": @"login_wait"});

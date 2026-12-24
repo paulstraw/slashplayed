@@ -6,8 +6,21 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- The companion for Windows and Linux says which teams are free and which are paid when your Apple ID has
+  several, and has **Copy Details** when setup worked too, so you can show which team signed the app in a bug
+  report. ([#188](https://github.com/paulstraw/slashplayed/issues/188))
+
 ### Fixed
 
+- Signing in to Apple, in the Windows and Linux companion or with **Sign In to Apple…** on the device, no
+  longer fails the first time Apple refuses it with error -29004 ("possible environment mismatch"). Apple
+  refuses some sign-ins this way, seemingly at random, before it looks at your password. Slashplayed now tries
+  again by itself, up to six times in all, without asking for your password again, and says what happened in
+  plain words if every try is refused. ([#188](https://github.com/paulstraw/slashplayed/issues/188))
+- Signing in to Apple no longer sends the version details Apple's sign-in server was answering with a 503.
+  ([#188](https://github.com/paulstraw/slashplayed/issues/188))
 - With a paid Apple Developer Program team and Slashplayed's own VPN, the device's renewal no longer fails
   when only the signing profiles are about to end. It refused the VPN's own profile. The certificate usually
   ends first, and that still needs the companion.

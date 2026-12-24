@@ -1,0 +1,237 @@
+// The sign-in against a made-up Apple and anisette server on 127.0.0.1 (Fake): the vendored isideload's real
+// requests, with GrandSlam's sent there through its proxy setting. What matters is which device identities
+// Apple sees, and how often it's sent anything made from the password (issue #188).
+
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}},
+    time::Duration,
+};
+
+use futures_util::{SinkExt, StreamExt};
+use isideload::auth::apple_account::TwoFactorCallbackParams;
+use plist::Dictionary;
+use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::{TcpListener, TcpStream}};
+use tokio_tungstenite::tungstenite::Message;
+
+use super::*;
+
+/// What the fake GrandSlam says to an SRP init: a challenge, or an error number.
+#[derive(Clone, Copy)]
+enum Init {
+    Challenge,
+    Error(i64),
+}
+
+#[derive(Default)]
+struct Seen {
+    /// The device identity (X-Mme-Device-Id) each SRP init came with.
+    inits: Vec<String>,
+    /// How many SRP "complete"s came: the request that holds the password's proof.
+    completes: usize,
+    /// The X-Mme-Client-Info and User-Agent of every request to Apple.
+    claims: HashSet<(String, String)>,
+}
+
+/// Apple and the anisette server on one port. The inits get `script`'s answers in order, the last one repeated;
+/// every "complete" is told the password is wrong.
+struct Fake {
+    url: String,
+    seen: Arc<Mutex<Seen>>,
+}
+
+impl Fake {
+    async fn start(script: &'static [Init], silent_anisette: bool) -> Self {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            loop {
+                let (socket, _) = listener.accept().await.unwrap();
+                tokio::spawn(answer(socket, script, silent_anisette, log.clone()));
+            }
+        });
+        Self { url, seen }
+    }
+
+    /// An account that signs in here as sign_in's does, and where its anisette state is kept.
+    async fn account(&self) -> (AppleAccount, MemoryStorage) {
+        let storage = MemoryStorage::default();
+        let provider = RemoteV3AnisetteProvider::new(&self.url, Box::new(storage.clone()), "0".into()).unwrap();
+        let account = AppleAccount::builder("x@example.invalid")
+            .anisette_provider(provider.claim_server_model().await.unwrap())
+            .proxy_url(Some(format!("{}/?apple=", self.url)))
+            .build()
+            .await
+            .unwrap();
+        (account, storage)
+    }
+}
+
+async fn log_in(account: &mut AppleAccount) -> Report {
+    let code = |_: TwoFactorCallbackParams| async { panic!("asked for a code") };
+    account.login(&crate::flow::fake::password(), code).await.expect_err("the fake never lets anyone in")
+}
+
+async fn answer(mut socket: TcpStream, script: &[Init], silent_anisette: bool, seen: Arc<Mutex<Seen>>) {
+    // Peeked, since a WebSocket's handshake is tungstenite's to read. Its request comes in one piece.
+    let mut start = [0; 64];
+    let n = socket.peek(&mut start).await.unwrap();
+    if String::from_utf8_lossy(&start[..n]).starts_with("GET /v3/provisioning_session") {
+        return provision(socket, silent_anisette).await;
+    }
+    let mut request = Vec::new();
+    let (head, body) = loop {
+        if socket.read_buf(&mut request).await.unwrap() == 0 {
+            return;
+        }
+        let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
+        let head = String::from_utf8_lossy(&request[..end]).to_string();
+        let length = header(&head, "content-length").parse().unwrap_or(0);
+        if request.len() >= end + 4 + length {
+            break (head, request[end + 4..].to_vec());
+        }
+    };
+    let path = head.lines().next().unwrap().to_string();
+    let reply = if path.contains("/v3/client_info") {
+        // As mac-ani.jkcoxson.com answered on 2026-12-24.
+        r#"{"client_info":"<Mac15,7> <macOS;27.0;26A5378j> <com.apple.AuthKit/1 (com.apple.akd/1.0)>","user_agent":"akd/1.0 CFNetwork/811.5.4"}"#.into()
+    } else if path.contains("/v3/get_headers") {
+        r#"{"result":"Headers","X-Apple-I-MD-M":"m","X-Apple-I-MD":"o","X-Apple-I-MD-RINFO":"1"}"#.into()
+    } else {
+        seen.lock().unwrap().claims.insert((header(&head, "x-mme-client-info"), header(&head, "user-agent")));
+        apple(&path, &body, script, &seen)
+    };
+    let reply = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
+    socket.write_all(reply.as_bytes()).await.unwrap();
+}
+
+fn header(head: &str, name: &str) -> String {
+    let mut lines = head.lines().filter_map(|l| l.split_once(": "));
+    lines.find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.to_string()).unwrap_or_default()
+}
+
+fn apple(path: &str, body: &[u8], script: &[Init], seen: &Mutex<Seen>) -> String {
+    let dict = |pairs: Vec<(&str, plist::Value)>| pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect::<Dictionary>();
+    let error = |code: i64| dict(vec![("Status", dict(vec![("ec", code.into()), ("em", "No.".into())]).into())]);
+    let reply = if path.contains("lookup") {
+        let urls = ["gsService", "midStartProvisioning", "midFinishProvisioning"];
+        let urls = urls.map(|u| (u, format!("https://gsa.apple.com/{u}").into()));
+        dict(vec![("urls", dict(urls.to_vec()).into())])
+    } else {
+        let response = if path.contains("midStartProvisioning") {
+            dict(vec![("spim", "spim".into())])
+        } else if path.contains("midFinishProvisioning") {
+            dict(vec![("ptm", "ptm".into()), ("tk", "tk".into())])
+        } else {
+            let request: Dictionary = plist::from_bytes(body).unwrap();
+            let request = request["Request"].as_dictionary().unwrap();
+            let mut seen = seen.lock().unwrap();
+            if request["o"].as_string() == Some("init") {
+                let device = request["cpd"].as_dictionary().unwrap()["X-Mme-Device-Id"].as_string().unwrap();
+                seen.inits.push(device.to_string());
+                match script[(seen.inits.len() - 1).min(script.len() - 1)] {
+                    Init::Error(code) => error(code),
+                    // Any B will do, as no "complete" is ever accepted.
+                    Init::Challenge => dict(vec![
+                        ("s", plist::Value::Data(vec![1; 16])),
+                        ("B", plist::Value::Data(vec![2; 256])),
+                        ("i", 10.into()),
+                        ("c", "c".into()),
+                        ("sp", "s2k".into()),
+                    ]),
+                }
+            } else {
+                seen.completes += 1;
+                error(-22406)
+            }
+        };
+        dict(vec![("Response", response.into())])
+    };
+    let mut out = Vec::new();
+    plist::to_writer_xml(&mut out, &reply).unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+/// The anisette server's side of making an identity.
+async fn provision(socket: TcpStream, silent: bool) {
+    let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
+    if silent {
+        // From here nothing is left to happen but the client's own timer, which paused time runs at once.
+        tokio::time::pause();
+        return std::future::pending().await;
+    }
+    for ask in [
+        r#"{"result":"GiveIdentifier"}"#,
+        r#"{"result":"GiveStartProvisioningData"}"#,
+        r#"{"result":"GiveEndProvisioningData","cpim":"cpim"}"#,
+    ] {
+        ws.send(Message::text(ask)).await.unwrap();
+        ws.next().await.unwrap().unwrap();
+    }
+    ws.send(Message::text(r#"{"result":"ProvisioningSuccess","adi_pb":"AAAA"}"#)).await.unwrap();
+    let _ = ws.next().await;
+}
+
+/// An identity Apple refuses is replaced, saying so each time, and the one it takes is the one that's kept (the
+/// device's renewals need it). The wrong password that follows is sent once.
+#[tokio::test]
+async fn a_refused_identity_is_replaced() {
+    let fake = Fake::start(&[Init::Error(-29004), Init::Error(-29004), Init::Challenge], false).await;
+    let (mut account, storage) = fake.account().await;
+    let said = Arc::new(AtomicUsize::new(0));
+    let counter = said.clone();
+    account.grandslam_client.set_on_busy(Some(Arc::new(move |_| {
+        counter.fetch_add(1, Ordering::Relaxed);
+    })));
+    let e = log_in(&mut account).await;
+    assert!(!identity_refused(&e), "{e}");
+    assert!(sign_in_error(e).to_string().contains("Apple didn't accept the sign-in"));
+
+    let seen = fake.seen.lock().unwrap();
+    assert_eq!(seen.inits.iter().collect::<HashSet<_>>().len(), 3, "{:?}", seen.inits);
+    assert_eq!((seen.inits.len(), seen.completes, said.load(Ordering::Relaxed)), (3, 1, 2));
+    let state: Dictionary = plist::from_bytes(&storage.retrieve_data(ANISETTE_STATE_KEY).unwrap().unwrap()).unwrap();
+    assert_eq!(hex::encode(state["keychain_identifier"].as_data().unwrap()), seen.inits[2].replace('-', ""));
+    // Every request claimed the server's own Mac, as GrandSlam takes it.
+    let claim = ("<Mac15,7> <Mac OS X;27.0;26A5378j> <com.apple.AuthKit/1 (com.apple.akd/1.0)>", "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0");
+    assert_eq!(seen.claims, HashSet::from([(claim.0.to_string(), claim.1.to_string())]));
+}
+
+/// It gives up after six identities, never having sent anything made from the password, and says what happened.
+#[tokio::test]
+async fn six_refused_identities_end_the_sign_in() {
+    let fake = Fake::start(&[Init::Error(-29004)], false).await;
+    let e = log_in(&mut fake.account().await.0).await;
+    let said = sign_in_error(e).to_string();
+    assert!(said.contains(REFUSED), "{said}");
+    let seen = fake.seen.lock().unwrap();
+    assert_eq!(seen.inits.iter().collect::<HashSet<_>>().len(), 6);
+    assert_eq!((seen.inits.len(), seen.completes), (6, 0));
+}
+
+/// Any other refusal is final, and so is this one once Apple has accepted the password: the 2FA code was typed
+/// for that identity.
+#[tokio::test]
+async fn only_a_refused_identity_before_the_password_is_replaced() {
+    let fake = Fake::start(&[Init::Error(-20101)], false).await;
+    log_in(&mut fake.account().await.0).await;
+    assert_eq!(fake.seen.lock().unwrap().inits.len(), 1);
+
+    let fake = Fake::start(&[Init::Error(-29004)], false).await;
+    let (mut account, _) = fake.account().await;
+    account.spd = Some(Dictionary::new());
+    assert!(identity_refused(&log_in(&mut account).await));
+    assert_eq!(fake.seen.lock().unwrap().inits.len(), 1);
+}
+
+/// An anisette server that takes the connection and then says nothing ends the sign-in, rather than hang it.
+#[tokio::test]
+async fn a_silent_anisette_server_ends_the_sign_in() {
+    let fake = Fake::start(&[Init::Challenge], true).await;
+    let (mut account, _) = fake.account().await;
+    let e = tokio::time::timeout(Duration::from_secs(600), log_in(&mut account)).await.expect("it hung");
+    assert!(e.to_string().contains("stopped answering"), "{e}");
+}

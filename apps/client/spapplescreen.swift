@@ -89,8 +89,9 @@ final class AppleSignIn: ObservableObject {
             else { status = "Apple didn’t send a new code. Type the last one, or choose another way." }
             step = .code
         case "busy":
-            // isideload waiting out a busy GrandSlam (issue #188): the spinner stays, spapple.m waits again.
-            status = "Apple’s server is busy, retrying…"
+            // isideload waiting out a busy GrandSlam, or trying a new device identity (issue #188): the spinner
+            // stays, spapple.m waits again.
+            status = "Apple’s server isn’t taking the sign-in yet, retrying…"
             step = .working
         case "done":
             status = ""

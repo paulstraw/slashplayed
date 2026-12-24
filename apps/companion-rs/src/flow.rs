@@ -131,7 +131,7 @@ pub enum Wait {
     Trust { device: String },
     /// Developer Mode is off, with Slashplayed installed: its steps on the device (DEVELOPER_MODE_STEPS).
     DeveloperMode { device: String },
-    /// The sign-in waiting out a busy Apple sign-in server (account.rs; issue #188).
+    /// The sign-in trying again: Apple's server is busy, or refused the device identity (account.rs; issue #188).
     AppleBusy,
 }
 
@@ -362,6 +362,17 @@ pub trait Backend {
     async fn send_token(&mut self) -> Result<bool, Report>;
 }
 
+/// A team as the person picks it and as the run says it: its name, ID, and whether it's free or paid, when
+/// Apple's list says.
+pub fn team_label(t: &DeveloperTeam) -> String {
+    let kind = match t.is_free() {
+        Some(true) => ", free",
+        Some(false) => ", paid",
+        None => "",
+    };
+    format!("{} ({}){kind}", t.name.as_deref().unwrap_or("?"), t.team_id)
+}
+
 /// Exactly one team is the one: none is an error, several are the person's to choose.
 pub fn only_team(teams: &[DeveloperTeam]) -> Result<Option<usize>, Report> {
     match teams.len() {
@@ -428,7 +439,7 @@ pub async fn install(b: &mut impl Backend, ui: &dyn Frontend, opts: &Options<'_>
         bail!("not a number from the list");
     }
     let team = teams.remove(i);
-    ui.say(&format!("team {} ({})", team.name.as_deref().unwrap_or("?"), team.team_id));
+    ui.say(&format!("team {}", team_label(&team)));
     let bundle_id = opts.bundle_id.map(str::to_string).unwrap_or_else(|| format!("{}.slashplayed", team.team_id));
     if !crate::kit::valid_bundle_id(&bundle_id) {
         bail!("{bundle_id} isn't a valid bundle ID (letters, digits, and hyphens, separated by dots)");
@@ -660,7 +671,7 @@ pub(crate) mod fake {
     }
 
     pub fn team(id: &str) -> DeveloperTeam {
-        DeveloperTeam { name: Some(format!("Team {id}")), team_id: id.into(), r#type: None, status: None }
+        DeveloperTeam { name: Some(format!("Team {id}")), team_id: id.into(), r#type: None, status: None, memberships: None }
     }
 
     pub fn phone(udid: &str, class: &str) -> DeviceInfo {
@@ -899,6 +910,24 @@ mod tests {
 
     fn opts() -> Options<'static> {
         Options { kit: None, team: None, bundle_id: None, anisette: "https://anisette.example", server_client_info: false }
+    }
+
+    /// Free or paid in the team list, by Apple's answer to listTeams; nothing when it doesn't say.
+    #[test]
+    fn team_label_says_free_or_paid() {
+        let program = |name: &str| {
+            let membership = plist::Dictionary::from_iter([("name".to_string(), plist::Value::from(name))]);
+            Some(plist::Value::Array(vec![membership.into()]))
+        };
+        for (kind, memberships, label) in [
+            ("Individual", program("Xcode Free Provisioning Program"), "Team T1 (T1), free"),
+            ("Individual", program("Apple Developer Program"), "Team T1 (T1), paid"),
+            ("Company/Organization", None, "Team T1 (T1), paid"),
+            ("Individual", None, "Team T1 (T1)"),
+            ("Individual", Some("odd".into()), "Team T1 (T1)"),
+        ] {
+            assert_eq!(team_label(&DeveloperTeam { r#type: Some(kind.into()), memberships, ..team("T1") }), label);
+        }
     }
 
     #[tokio::test(start_paused = true)]

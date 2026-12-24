@@ -36,7 +36,8 @@ const BUSY_BUDGET: Duration = Duration::from_secs(60);
 const BACKOFF_FIRST: Duration = Duration::from_millis(400);
 const BACKOFF_CAP: Duration = Duration::from_secs(4);
 
-/// Called before each wait for a busy GrandSlam (or a 429) with the wait's length, so a UI can say so.
+/// Called before each wait for a busy GrandSlam (or a 429) with the wait's length, and before each new anisette
+/// identity after a refused one (AppleAccount::login) with zero, so a UI can say it's still trying.
 pub type BusyCallback = Arc<dyn Fn(Duration) + Send + Sync>;
 
 /// The status of a 502, 503, or 504 from an apple.com host in an error, if it holds one: GrandSlam (or
@@ -49,6 +50,19 @@ pub fn unavailable_status(e: &Report) -> Option<u16> {
             return None;
         }
         r.status().map(|s| s.as_u16()).filter(|s| is_unavailable(*s))
+    })
+}
+
+/// GrandSlam's "possible environment mismatch": it doesn't take the anisette identity a request came with.
+pub const ENVIRONMENT_MISMATCH: i64 = -29004;
+
+/// Whether an error is GrandSlam refusing the anisette identity (ENVIRONMENT_MISMATCH).
+pub fn identity_refused(e: &Report) -> bool {
+    e.iter_reports().any(|n| {
+        matches!(
+            n.downcast_current_context::<SideloadError>(),
+            Some(SideloadError::AuthWithMessage(ENVIRONMENT_MISMATCH, _))
+        )
     })
 }
 
@@ -120,13 +134,18 @@ impl GrandSlam {
             }
             *waited += wait;
         }
+        self.say_busy(wait);
+        #[cfg(feature = "tokio-mt")]
+        tokio::time::sleep(wait).await;
+        true
+    }
+
+    /// Slashplayed: tells the BusyCallback, if there's one.
+    pub(crate) fn say_busy(&self, wait: Duration) {
         let callback = self.on_busy.lock().unwrap_or_else(|p| p.into_inner()).clone();
         if let Some(callback) = callback {
             callback(wait);
         }
-        #[cfg(feature = "tokio-mt")]
-        tokio::time::sleep(wait).await;
-        true
     }
 
     /// Fetch the URL bag from GrandSlam and cache it

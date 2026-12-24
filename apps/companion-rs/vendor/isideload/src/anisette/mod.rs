@@ -181,6 +181,12 @@ impl AnisetteDataGenerator {
         }
     }
 
+    /// Slashplayed: drops the identity and provisions a new one, for when Apple refuses this one.
+    pub async fn new_identity(&mut self, gs: &Arc<GrandSlam>) -> Result<(), Report> {
+        self.data = None;
+        self.provider.write().await.provision(gs, true).await
+    }
+
     pub async fn get_client_info(&self) -> Result<AnisetteClientInfo, Report> {
         let provider = self.provider.read().await;
         provider.get_client_info().await

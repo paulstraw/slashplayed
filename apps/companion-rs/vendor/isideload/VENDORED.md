@@ -38,6 +38,14 @@ repository, the folder that holds `isideload/`, applies it and gives this copy):
   each; `unavailable_status` finds the status in an error. The 2FA and developer-services requests are
   never resent. `tokio-mt` turns on `tokio/time` for the waits.
 
+- **src/auth/apple_account.rs, src/auth/grandslam.rs, src/anisette/mod.rs, src/anisette/remote_v3/mod.rs:**
+  GrandSlam's -29004 (also issue #188), its refusal of a new anisette identity. `login_inner` makes a new one
+  (`new_identity`) when SRP init is refused with it, six in all, only until Apple has accepted the password,
+  telling the `BusyCallback` each time; `identity_refused` finds it in an error. `claim_server_model` claims
+  the anisette server's own Mac as GrandSlam takes it. Provisioning fails when the anisette server hangs up
+  or says nothing for 30 s; upstream waited forever.
+- **src/dev/teams.rs:** a team's `memberships`, and `is_free` from them.
+
 Nothing else in the sign-in, anisette, or developer-services code changed. `scripts/check-tree.sh` fails if
 `Cargo.toml` stops making the signer optional, and `scripts/crate-notices.py --deny-copyleft` (run by
 `apps/companion-rs/package.sh` for every release build) fails if any GPL-family crate is linked.

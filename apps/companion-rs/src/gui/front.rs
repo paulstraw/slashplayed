@@ -35,8 +35,8 @@ pub enum Question {
         reply: oneshot::Sender<TwoFactorCallbackResponse>,
     },
     Team {
-        /// Name and team ID.
-        teams: Vec<(String, String)>,
+        /// Each as flow::team_label says it.
+        teams: Vec<String>,
         reply: oneshot::Sender<usize>,
     },
     Revoke {
@@ -220,7 +220,7 @@ impl Frontend for Gui {
     }
 
     fn choose_team<'a>(&'a self, teams: &'a [DeveloperTeam]) -> Ask<'a, usize> {
-        let teams = teams.iter().map(|t| (t.name.clone().unwrap_or_else(|| "?".into()), t.team_id.clone())).collect();
+        let teams = teams.iter().map(flow::team_label).collect();
         Box::pin(async move { self.ask(|reply| Question::Team { teams, reply }).await })
     }
 

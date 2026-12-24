@@ -290,7 +290,7 @@ impl Frontend for Cli<'_> {
         Box::pin(async move {
             eprintln!("This Apple ID has {} teams:", teams.len());
             for (i, t) in teams.iter().enumerate() {
-                eprintln!("  {}: {} ({})", i + 1, t.name.as_deref().unwrap_or("?"), t.team_id);
+                eprintln!("  {}: {}", i + 1, flow::team_label(t));
             }
             let n: usize = ask("Which one should sign Slashplayed? ")?.parse().map_err(|_| report!("not a number from the list"))?;
             if n == 0 || n > teams.len() {

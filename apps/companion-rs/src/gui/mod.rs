@@ -473,9 +473,11 @@ impl App {
         self.header(ui, "Pick a team");
         ui.label("This Apple ID has several teams. Which one should sign Slashplayed?");
         ui.add_space(8.0);
-        for (i, (name, id)) in teams.iter().enumerate() {
-            ui.radio_value(&mut self.team_choice, Some(i), format!("{name} ({id})"));
+        for (i, team) in teams.iter().enumerate() {
+            ui.radio_value(&mut self.team_choice, Some(i), team);
         }
+        ui.add_space(8.0);
+        small(ui, "A free team's signing lasts 7 days at a time, and Slashplayed renews it. A paid team's lasts a year.");
         ui.add_space(16.0);
         if self.main_button(ui, "Continue", self.team_choice.is_some())
             && let (Some(i), Some(Question::Team { reply, .. })) = (self.team_choice, s.question.take())
@@ -569,9 +571,14 @@ impl App {
             ui.add_space(4.0);
         }
         ui.add_space(16.0);
-        if self.main_button(ui, "Done", true) {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-        }
+        ui.horizontal(|ui| {
+            if self.main_button(ui, "Done", true) {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            if ui.button("Copy Details").clicked() {
+                ui.ctx().copy_text(s.details());
+            }
+        });
         ui.add_space(12.0);
         details(ui, s);
     }
