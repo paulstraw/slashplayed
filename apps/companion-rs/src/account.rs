@@ -43,16 +43,17 @@ pub const DEFAULT_ANISETTE: &str = "https://mac-ani.jkcoxson.com";
 pub const BUSY: &str = "Apple's server isn't taking the sign-in yet, retrying…";
 
 /// Shown (Wait::AppleRefusing) each time isideload makes a new device identity, its `n`th, because Apple refused
-/// the last one (REFUSED): about a dozen in most sign-ins, over seconds or minutes, so it counts them.
+/// the last one (REFUSED). Rare while Apple takes the serial number they're provisioned with, and about a dozen
+/// over seconds or minutes once it doesn't, so it counts them.
 pub fn refusing(n: u32) -> String {
     format!(
-        "Try {n}: Apple turns away most sign-ins from tools like this one, before it checks the password, so this can take a few minutes…"
+        "Try {n}: Apple turned the sign-in away before it checked the password. Trying again, which can take a few minutes…"
     )
 }
 
 /// What a sign-in says first when Apple refused every anisette identity it tried (-29004; isideload's
 /// LOGIN_IDENTITIES), with no final period, as `unavailable`'s.
-pub const REFUSED: &str = "Apple refused this sign-in every time (error -29004). It turns away most sign-ins from tools like this one, at random: it isn't your password or your account. Try again";
+pub const REFUSED: &str = "Apple refused this sign-in every time (error -29004). It does this to some sign-ins from tools like this one, before it checks the password: it isn't your password or your account. Try again. If it keeps happening, look for a newer version of Slashplayed Companion";
 
 /// What a sign-in says first on Apple's -20970, whose own words blame the "account information": it comes before
 /// Apple looks at the password (issue #200).

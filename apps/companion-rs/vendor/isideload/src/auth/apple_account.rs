@@ -50,16 +50,20 @@ const LOGIN_AGAIN_RUNS: u32 = 3;
 const LOGIN_RESTART_WAIT: u32 = 5;
 
 // Slashplayed: how many anisette identities one login may use, the first included, and how long it may go on
-// starting new ones (issues #188 and #200). GrandSlam refuses most new ones with -29004, at random, and keeps
-// refusing the same ones: 158 of 177 made on 2026-12-26, on every server tried (21 of 55 two days before).
-// Others counted 11 in 12, at which a login takes 12 on average, and 60 all fail about once in 200. One takes
-// about a second on a fast server, but new.ani.sidestore.io took 13, hence the time. The refusal comes at SRP
-// init, before anything made from the password is sent, so trying again can't count toward locking the account.
+// starting new ones (issues #188 and #200). GrandSlam takes the first one provisioned with a serial number
+// (remote_v3's PROVISIONING_SERIAL), so these limits are for when it stops: it refuses most provisioned without
+// one with -29004, at random, and keeps refusing the same ones (158 of 177 made on 2026-12-26, on every server
+// tried). Others counted 11 in 12, at which a login takes 12 on average, and 60 all fail about once in 200. One
+// takes about a second on a fast server, but new.ani.sidestore.io took 13, hence the time. The refusal comes at
+// SRP init, before anything made from the password is sent, so trying again can't count toward locking the account.
 const LOGIN_IDENTITIES: u32 = 60;
 const LOGIN_IDENTITIES_TIME: Duration = Duration::from_secs(180);
 // Slashplayed: how many times in a row making a new identity may fail before the login does. A server that
 // fails now and then (that one failed at 5 of 30) would otherwise end most logins, with so many to make.
 const NEW_IDENTITY_FAILURES: u32 = 3;
+// Slashplayed: how many identities GrandSlam may refuse before the login's next ones are provisioned without the
+// serial number: every tool sends the same one, so Apple may have blocked it. Sidelight's number too.
+const SERIAL_REFUSALS: u32 = 2;
 
 /// Slashplayed: the app the password exchange (SRP init and complete) comes from. Since 2026-12-25 GrandSlam
 /// answers an init that names none with -20970, "Your account information was entered incorrectly", whatever
@@ -798,7 +802,7 @@ impl AppleAccount {
     // would need another code.
     async fn login_inner(&mut self, password: &str, max_runs: u32) -> Result<LoginState, Report> {
         let mut runs = 0;
-        let (mut identities, started) = (1, Instant::now());
+        let (mut identities, mut refusals, started) = (1, 0, Instant::now());
         loop {
             match self.login_pair(password).await? {
                 LoginPair::Done(state) => return Ok(state),
@@ -806,6 +810,7 @@ impl AppleAccount {
                     if self.spd.is_some() {
                         return Err(e);
                     }
+                    refusals += 1;
                     let mut failures = 0;
                     loop {
                         if identities >= LOGIN_IDENTITIES || started.elapsed() >= LOGIN_IDENTITIES_TIME {
@@ -814,7 +819,7 @@ impl AppleAccount {
                         identities += 1;
                         warn!("GrandSlam refused the anisette identity, making a new one");
                         self.grandslam_client.say_busy(Busy::NewIdentity(identities));
-                        match self.anisette_generator.new_identity(&self.grandslam_client).await {
+                        match self.anisette_generator.new_identity(&self.grandslam_client, refusals < SERIAL_REFUSALS).await {
                             Ok(()) => break,
                             Err(e) => {
                                 failures += 1;

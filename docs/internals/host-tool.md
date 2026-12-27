@@ -41,13 +41,19 @@ device can't renew its own profiles:
    2026-12-23 still got its profiles on the 26th from an app that named none anywhere.
    Since about 2026-12-21 GrandSlam also refuses new device identities at SRP init with -29004
    ("possible environment mismatch"), seemingly at random, and a refused one stays refused: 21 of 55 made
-   on the 24th, and 158 of 177 on the 26th, on every server tried and whatever Mac they then claimed. On the
+   on the 24th, and 158 of 177 on the 26th, on every server tried and whatever Mac they then claimed. What
+   decides it is the serial number (`X-Apple-I-SRL-NO`) in the two provisioning requests, which the tool didn't
+   send: on the 27th GrandSlam took 38 of 38 identities provisioned with one and 5 of 38 without, alternating on
+   three servers, while sending it at sign-in changed nothing. The tool sends `C02000000000`, a placeholder
+   other tools (isideload 1.0.1, Sidelight 1.4.3) send too, so most logins get by on their first identity. Apple
+   could block a number everyone shares, so after two refusals in a login the next identities are made without
+   it, and so is one whose provisioning GrandSlam answers with an error number. On the
    24th, a model that isn't the server's was refused more often (11 of 18 new
-   identities, against 4 of 18). So a login whose identity is refused makes a new one and tries again, 60
+   identities, against 4 of 18). A login whose identity is refused makes a new one and tries again, 60
    in all and none started after 3 minutes, without asking for the password again: nothing made from it has been sent by then. It doesn't
-   once Apple has accepted the password, since a new identity would need another 2FA code. That's about a
-   dozen tries: some 15 s on `mac-ani.jkcoxson.com`, at about a second each, but `new.ani.sidestore.io` took
-   13 s for each that day and failed at 5 of 30, so three failures in a row end the sign-in, not one. The run
+   once Apple has accepted the password, since a new identity would need another 2FA code. Without the
+   serial number that's about a dozen tries: some 15 s on `mac-ani.jkcoxson.com`, at about a second each, but
+   `new.ani.sidestore.io` took 13 s for each on the 26th and failed at 5 of 30, so three failures in a row end the sign-in, not one. The run
    counts the tries (in the window as they come; `slashplayed-cli` prints the first and every tenth). An anisette
    server that takes more than 30 s over a request, or goes quiet that long while an identity is made, ends
    the sign-in. GrandSlam

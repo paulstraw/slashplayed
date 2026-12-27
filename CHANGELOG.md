@@ -13,9 +13,9 @@ All notable changes to Slashplayed are documented here. The format is based on
   account information was entered incorrectly", even when your Apple ID and password were right. You don't
   need to change your password. If you see that error now, check your Apple ID for a typo.
   ([#200](https://github.com/paulstraw/slashplayed/issues/200))
-- Signing in to Apple keeps trying for up to 3 minutes when Apple turns it away with error -29004, since
-  Apple now does that to most sign-ins. It used to give up after six tries. It shows which try it's on, and
-  most sign-ins get through in under a minute.
+- Signing in to Apple should now rarely be turned away with error -29004, which Apple had started giving most
+  sign-ins from Slashplayed. If it still happens, Slashplayed keeps trying for up to 3 minutes instead of giving
+  up after six tries, and shows which try it's on.
   ([#200](https://github.com/paulstraw/slashplayed/issues/200))
 
 ## [1.15.0] - 2026-12-24

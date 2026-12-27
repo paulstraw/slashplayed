@@ -36,6 +36,10 @@ struct Seen {
     claims: HashSet<(String, String)>,
     /// How many of the next identities the anisette server fails to make (RefusedThenFailures).
     failures: usize,
+    /// The serial number (X-Apple-I-SRL-NO) of each provisioning request, two for each identity made.
+    serials: Vec<String>,
+    /// Whether Apple refuses to provision with a serial number.
+    refuses_serial: bool,
 }
 
 /// Apple and the anisette server on one port. The inits get `script`'s answers in order, the last one repeated;
@@ -122,7 +126,7 @@ async fn answer(mut socket: TcpStream, script: &[Init], silent: &str, seen: Arc<
         seen.lock().unwrap().claims.insert((header(&head, "x-mme-client-info"), header(&head, "user-agent")));
         let named = header(&head, "x-apple-client-app-name") == "Slashplayed"
             && header(&head, "x-apple-i-client-bundle-id") == "com.strawdynamics.slashplayed";
-        apple(&path, &body, named, script, &seen)
+        apple(&path, &body, named, &header(&head, "x-apple-i-srl-no"), script, &seen)
     };
     let reply = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
     socket.write_all(reply.as_bytes()).await.unwrap();
@@ -133,7 +137,7 @@ fn header(head: &str, name: &str) -> String {
     lines.find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.to_string()).unwrap_or_default()
 }
 
-fn apple(path: &str, body: &[u8], named: bool, script: &[Init], seen: &Mutex<Seen>) -> String {
+fn apple(path: &str, body: &[u8], named: bool, serial: &str, script: &[Init], seen: &Mutex<Seen>) -> String {
     let dict = |pairs: Vec<(&str, plist::Value)>| pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect::<Dictionary>();
     let error = |code: i64| dict(vec![("Status", dict(vec![("ec", code.into()), ("em", "No.".into())]).into())]);
     let reply = if path.contains("lookup") {
@@ -141,7 +145,17 @@ fn apple(path: &str, body: &[u8], named: bool, script: &[Init], seen: &Mutex<See
         let urls = urls.map(|u| (u, format!("https://gsa.apple.com/{u}").into()));
         dict(vec![("urls", dict(urls.to_vec()).into())])
     } else {
-        let response = if path.contains("midStartProvisioning") {
+        let provisioning = path.contains("Provisioning");
+        let refused = {
+            let mut seen = seen.lock().unwrap();
+            if provisioning {
+                seen.serials.push(serial.into());
+            }
+            provisioning && seen.refuses_serial && !serial.is_empty()
+        };
+        let response = if refused {
+            error(-1)
+        } else if path.contains("midStartProvisioning") {
             dict(vec![("spim", "spim".into())])
         } else if path.contains("midFinishProvisioning") {
             dict(vec![("ptm", "ptm".into()), ("tk", "tk".into())])
@@ -232,6 +246,7 @@ async fn a_refused_identity_is_replaced() {
 }
 
 /// It gives up after sixty identities, never having sent anything made from the password, and says what happened.
+/// The third on are made without a serial number, in case that's what Apple refuses.
 #[tokio::test]
 async fn sixty_refused_identities_end_the_sign_in() {
     let fake = Fake::start(&[Init::Error(-29004)], "").await;
@@ -241,6 +256,21 @@ async fn sixty_refused_identities_end_the_sign_in() {
     let seen = fake.seen.lock().unwrap();
     assert_eq!(seen.inits.iter().collect::<HashSet<_>>().len(), 60);
     assert_eq!((seen.inits.len(), seen.completes), (60, 0));
+    let serials: Vec<_> = seen.serials.chunks(2).collect();
+    assert_eq!(serials.len(), 60);
+    assert!(serials[..2].iter().all(|s| *s == ["C02000000000"; 2]), "{serials:?}");
+    assert!(serials[2..].iter().all(|s| *s == [""; 2]), "{serials:?}");
+}
+
+/// When Apple refuses to provision with the serial number, the identity is made without it, in the same try.
+#[tokio::test]
+async fn a_refused_serial_number_is_left_out() {
+    let fake = Fake::start(&[Init::Challenge], "").await;
+    fake.seen.lock().unwrap().refuses_serial = true;
+    log_in(&mut fake.account().await.unwrap().0).await;
+    let seen = fake.seen.lock().unwrap();
+    assert_eq!(seen.serials, ["C02000000000", "", ""]);
+    assert_eq!((seen.inits.len(), seen.completes), (1, 1));
 }
 
 /// An anisette server that fails to make an identity is asked again, but not a third time in a row.

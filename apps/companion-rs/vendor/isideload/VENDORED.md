@@ -42,7 +42,10 @@ repository, the folder that holds `isideload/`, applies it and gives this copy):
   GrandSlam's -29004 (issues #188 and #200), its refusal of a new anisette identity. `login_inner` makes a new
   one (`new_identity`) when SRP init is refused with it, 60 in all and none started after 3 minutes, only until
   Apple has accepted the password, telling the `BusyCallback` each one's number; making one may fail, but not
-  three times in a row. `identity_refused` finds the refusal in an error, and `grandslam_code` any error number. `claim_server_model` claims
+  three times in a row. `identity_refused` finds the refusal in an error, and `grandslam_code` any error number. Identities are provisioned with a
+  placeholder serial number (`PROVISIONING_SERIAL`), without which GrandSlam refuses most, and without it from a
+  login's second refusal on (`set_serial`), or at once when GrandSlam answers the provisioning itself with an
+  error number, which is now checked for (`get_state`). `claim_server_model` claims
   the anisette server's own Mac as GrandSlam takes it. Provisioning fails when the anisette server hangs up
   or says nothing for 30 s, and so does an HTTP request to it that takes longer; upstream waited forever.
 - **src/auth/apple_account.rs:** SRP init and "complete" name the app they come from (`app_headers`), as

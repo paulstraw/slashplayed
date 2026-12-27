@@ -255,11 +255,11 @@ window's **Forget this computer's signing key…** does, and `slashplayed-cli --
   earlier, this happens whatever you type, because Apple started refusing those versions' sign-ins on
   December 25, 2026. Update Slashplayed, and don't change your password because of it. In a newer version,
   check your Apple ID for a typo.
-- **The sign-in takes a while, or fails with -29004 or "possible environment mismatch":** Apple refuses most
-  sign-ins from tools like Slashplayed, seemingly at random, before it looks at your password. Slashplayed
-  keeps trying by itself, usually for less than a minute and for about 3 minutes at most, and counts the tries.
-  If it still fails, try again. If each try takes many seconds, the anisette server is slow: another one may
-  get more tries in.
+- **The sign-in takes a while, or fails with -29004 or "possible environment mismatch":** Apple refuses some
+  sign-ins from tools like Slashplayed before it looks at your password. Slashplayed keeps trying by itself for
+  about 3 minutes at most, and counts the tries. If it still fails, try again, and check for a newer version of
+  Slashplayed: 1.15.0 and earlier are refused far more often. If each try takes many seconds, the anisette server
+  is slow: another one may get more tries in.
 - **The sign-in fails with "503 Service Temporarily Unavailable" from grandslam, or says Apple's sign-in
   server answered 502, 503, or 504:** that's Apple's sign-in server, not the anisette server or your
   password, so changing servers doesn't help. It's often busy for a while. Slashplayed tries again by

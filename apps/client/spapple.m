@@ -729,8 +729,9 @@ static NSString *signin_problem(NSDictionary *reply) {
     if (code == -20101 || code == -22406) return @"Apple didn’t accept that Apple ID and password.";
     // Every device identity it tried (isideload's LOGIN_IDENTITIES) was refused, before the password was looked at.
     if (code == -29004)
-        return @"Apple refused this sign-in every time (error -29004). It turns away most sign-ins from tools like Slashplayed, "
-               @"at random: it isn’t your password or your account. Try again.";
+        return @"Apple refused this sign-in every time (error -29004). It does this to some sign-ins from tools like "
+               @"Slashplayed, before it checks the password: it isn’t your password or your account. Try again. If it keeps "
+               @"happening, look for a newer version of Slashplayed.";
     // Before the password too, whatever Apple's own words for it say (issue #200).
     if (code == -20970)
         return @"Apple didn’t recognize this Apple ID (error -20970). Check it for a typo. If it’s right, your password isn’t "

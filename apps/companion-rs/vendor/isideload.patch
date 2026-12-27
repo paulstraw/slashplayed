@@ -32,14 +32,30 @@ diff -ruN a/isideload/Cargo.toml b/isideload/Cargo.toml
 diff -ruN a/isideload/src/anisette/mod.rs b/isideload/src/anisette/mod.rs
 --- a/isideload/src/anisette/mod.rs
 +++ b/isideload/src/anisette/mod.rs
-@@ -181,6 +181,14 @@
+@@ -120,6 +120,10 @@
+     async fn get_client_info(&self) -> Result<AnisetteClientInfo, Report>;
+ 
+     async fn provision(&mut self, gs: &Arc<GrandSlam>, force_recheck: bool) -> Result<(), Report>;
++
++    /// Slashplayed: whether the next identities are provisioned with a serial number (remote_v3's
++    /// PROVISIONING_SERIAL), as they are until this says otherwise.
++    fn set_serial(&mut self, serial: bool);
+ }
+ 
+ #[derive(Clone)]
+@@ -181,6 +185,19 @@
          }
      }
  
 +    /// Slashplayed: drops the identity and provisions a new one, with its data, for when Apple refuses this one.
-+    pub async fn new_identity(&mut self, gs: &Arc<GrandSlam>) -> Result<(), Report> {
++    /// `serial`: with a serial number or without (set_serial).
++    pub async fn new_identity(&mut self, gs: &Arc<GrandSlam>, serial: bool) -> Result<(), Report> {
 +        self.data = None;
-+        self.provider.write().await.provision(gs, true).await?;
++        {
++            let mut provider = self.provider.write().await;
++            provider.set_serial(serial);
++            provider.provision(gs, true).await?;
++        }
 +        self.get_anisette_data(gs.clone()).await?;
 +        Ok(())
 +    }
@@ -50,12 +66,12 @@ diff -ruN a/isideload/src/anisette/mod.rs b/isideload/src/anisette/mod.rs
 diff -ruN a/isideload/src/anisette/remote_v3/mod.rs b/isideload/src/anisette/remote_v3/mod.rs
 --- a/isideload/src/anisette/remote_v3/mod.rs
 +++ b/isideload/src/anisette/remote_v3/mod.rs
-@@ -22,12 +22,21 @@
+@@ -22,12 +22,26 @@
      AnisetteDataResponse,
      remote_v3::{state::AnisetteState, websocket::WsMessage},
  };
 -use crate::auth::grandslam::GrandSlam;
-+use crate::auth::grandslam::{GrandSlam, unavailable_status};
++use crate::auth::grandslam::{GrandSlam, GrandSlamErrorChecker, grandslam_code, unavailable_status};
  use crate::util::plist::PlistDataExtract;
  use crate::util::storage::{SideloadingStorage, new_storage};
  
@@ -70,10 +86,32 @@ diff -ruN a/isideload/src/anisette/remote_v3/mod.rs b/isideload/src/anisette/rem
 +// Slashplayed: how long the anisette server may take over one HTTP request, or provisioning's next word.
 +#[cfg(any(feature = "tokio-mt", not(feature = "wasm")))]
 +const SERVER_SILENCE: std::time::Duration = std::time::Duration::from_secs(30);
++// Slashplayed: the serial number a new identity is provisioned with (issue #200). With it GrandSlam took 38 of 38
++// at sign-in, and without it 5 of 38, alternating on three servers (2026-12-27); sent only at sign-in, it changes
++// nothing. A placeholder, the one isideload 1.0.1 and Sidelight 1.4.3 send too, so Apple could stop taking it:
++// see set_serial and get_state for when it's left out.
++const PROVISIONING_SERIAL: &str = "C02000000000";
  
  pub struct RemoteV3AnisetteProvider {
      pub state: Option<AnisetteState>,
-@@ -80,9 +89,13 @@
+@@ -37,6 +51,8 @@
+     client: reqwest_middleware::ClientWithMiddleware,
+     websocket_proxy: Option<String>,
+     client_info_override: Option<AnisetteClientInfo>,
++    // Slashplayed: whether new identities are provisioned with PROVISIONING_SERIAL.
++    serial: bool,
+ }
+ 
+ impl RemoteV3AnisetteProvider {
+@@ -59,6 +75,7 @@
+             client: Self::build_reqwest_client(None)?,
+             websocket_proxy: None,
+             client_info_override: None,
++            serial: true,
+         })
+     }
+ 
+@@ -80,9 +97,13 @@
                  .with(WasmProxyMiddleware::new(websocket_proxy))
                  .build())
          } else {
@@ -89,7 +127,7 @@ diff -ruN a/isideload/src/anisette/remote_v3/mod.rs b/isideload/src/anisette/rem
          }
      }
  
-@@ -116,6 +129,19 @@
+@@ -116,6 +137,19 @@
          self.client_info_override = client_info_override;
          self
      }
@@ -109,7 +147,18 @@ diff -ruN a/isideload/src/anisette/remote_v3/mod.rs b/isideload/src/anisette/rem
  }
  
  #[cfg_attr(feature = "wasm", async_trait::async_trait(?Send))]
-@@ -182,7 +208,8 @@
+@@ -152,6 +186,10 @@
+         self.get_state(gs, force_reset).await?;
+         Ok(())
+     }
++
++    fn set_serial(&mut self, serial: bool) {
++        self.serial = serial;
++    }
+ }
+ 
+ impl RemoteV3AnisetteProvider {
+@@ -182,7 +220,8 @@
              .header(CONTENT_TYPE, "application/json")
              .body(body.to_string())
              .send()
@@ -119,7 +168,7 @@ diff -ruN a/isideload/src/anisette/remote_v3/mod.rs b/isideload/src/anisette/rem
              .error_for_status()?
              .json::<AnisetteHeaders>()
              .await?;
-@@ -237,9 +264,24 @@
+@@ -237,9 +276,30 @@
          let state = self.state.as_mut().ok_or_report()?;
          if !state.is_provisioned() {
              info!("Provisioning required...");
@@ -130,10 +179,16 @@ diff -ruN a/isideload/src/anisette/remote_v3/mod.rs b/isideload/src/anisette/rem
 +            // and a new start), as finishMachineProvisioning is never resent. At most PROVISION_RUNS, since each
 +            // finished run registers a machine with Apple, and each wait comes out of the sign-in's budget.
 +            let mut runs = 0;
++            let mut serial = self.serial;
 +            loop {
 +                runs += 1;
-+                match Self::provision(state, gs, &self.url, self.websocket_proxy.as_deref()).await {
++                match Self::provision(state, gs, &self.url, self.websocket_proxy.as_deref(), serial).await {
 +                    Ok(()) => break,
++                    // An error number may be Apple no longer taking the serial.
++                    Err(e) if serial && grandslam_code(&e).is_some() => {
++                        warn!("GrandSlam refused the provisioning, starting it over without a serial number");
++                        serial = false;
++                    }
 +                    Err(e)
 +                        if runs < PROVISION_RUNS
 +                            && unavailable_status(&e).is_some()
@@ -147,7 +202,34 @@ diff -ruN a/isideload/src/anisette/remote_v3/mod.rs b/isideload/src/anisette/rem
          }
          let buf = Vec::new();
          let mut writer = std::io::BufWriter::new(buf);
-@@ -307,8 +349,15 @@
+@@ -250,7 +310,7 @@
+         Ok(state)
+     }
+ 
+-    async fn provisioning_headers(state: &AnisetteState) -> Result<HeaderMap, Report> {
++    async fn provisioning_headers(state: &AnisetteState, serial: bool) -> Result<HeaderMap, Report> {
+         let mut headers = HeaderMap::new();
+         headers.insert(
+             "X-Apple-I-MD-LU",
+@@ -272,6 +332,9 @@
+             "X-Mme-Device-Id",
+             HeaderValue::from_str(&state.get_device_id())?,
+         );
++        if serial {
++            headers.insert("X-Apple-I-SRL-NO", HeaderValue::from_static(PROVISIONING_SERIAL));
++        }
+ 
+         Ok(headers)
+     }
+@@ -280,6 +343,7 @@
+         gs: &Arc<GrandSlam>,
+         url: &str,
+         proxy_url: Option<&str>,
++        serial: bool,
+     ) -> Result<(), Report> {
+         let start_provisioning = gs.get_url("midStartProvisioning")?;
+         let end_provisioning = gs.get_url("midFinishProvisioning")?;
+@@ -307,8 +371,15 @@
          debug!("Connected to provisioning socket");
  
          loop {
@@ -165,22 +247,40 @@ diff -ruN a/isideload/src/anisette/remote_v3/mod.rs b/isideload/src/anisette/rem
  
              let text = match msg {
                  WsMessage::Close => bail!("Provisioning socket closed unexpectedly"),
-@@ -342,6 +391,7 @@
+@@ -340,11 +411,14 @@
+                         .plist_request(
+                             &start_provisioning,
                              &body,
-                             Some(Self::provisioning_headers(state).await?),
+-                            Some(Self::provisioning_headers(state).await?),
++                            Some(Self::provisioning_headers(state, serial).await?),
                              None,
 +                            true,
                          )
                          .await
-                         .context("Failed to send start provisioning request")?;
-@@ -374,6 +424,7 @@
+-                        .context("Failed to send start provisioning request")?;
++                        .context("Failed to send start provisioning request")?
++                        .check_grandslam_error()
++                        .context("GrandSlam error during start provisioning")?;
+ 
+                     let spim = response
+                         .get_str("spim")
+@@ -372,11 +446,14 @@
+                         .plist_request(
+                             &end_provisioning,
                              &body,
-                             Some(Self::provisioning_headers(state).await?),
+-                            Some(Self::provisioning_headers(state).await?),
++                            Some(Self::provisioning_headers(state, serial).await?),
                              None,
 +                            false,
                          )
                          .await
-                         .context("Failed to send end provisioning request")?;
+-                        .context("Failed to send end provisioning request")?;
++                        .context("Failed to send end provisioning request")?
++                        .check_grandslam_error()
++                        .context("GrandSlam error during end provisioning")?;
+ 
+                     ws.send_text(
+                         serde_json::json!({
 diff -ruN a/isideload/src/auth/apple_account.rs b/isideload/src/auth/apple_account.rs
 --- a/isideload/src/auth/apple_account.rs
 +++ b/isideload/src/auth/apple_account.rs
@@ -207,7 +307,7 @@ diff -ruN a/isideload/src/auth/apple_account.rs b/isideload/src/auth/apple_accou
  
  pub struct AppleAccount {
      pub email: String,
-@@ -39,6 +40,46 @@
+@@ -39,6 +40,50 @@
      err_429_retries: Option<u32>,
  }
  
@@ -221,16 +321,20 @@ diff -ruN a/isideload/src/auth/apple_account.rs b/isideload/src/auth/apple_accou
 +const LOGIN_RESTART_WAIT: u32 = 5;
 +
 +// Slashplayed: how many anisette identities one login may use, the first included, and how long it may go on
-+// starting new ones (issues #188 and #200). GrandSlam refuses most new ones with -29004, at random, and keeps
-+// refusing the same ones: 158 of 177 made on 2026-12-26, on every server tried (21 of 55 two days before).
-+// Others counted 11 in 12, at which a login takes 12 on average, and 60 all fail about once in 200. One takes
-+// about a second on a fast server, but new.ani.sidestore.io took 13, hence the time. The refusal comes at SRP
-+// init, before anything made from the password is sent, so trying again can't count toward locking the account.
++// starting new ones (issues #188 and #200). GrandSlam takes the first one provisioned with a serial number
++// (remote_v3's PROVISIONING_SERIAL), so these limits are for when it stops: it refuses most provisioned without
++// one with -29004, at random, and keeps refusing the same ones (158 of 177 made on 2026-12-26, on every server
++// tried). Others counted 11 in 12, at which a login takes 12 on average, and 60 all fail about once in 200. One
++// takes about a second on a fast server, but new.ani.sidestore.io took 13, hence the time. The refusal comes at
++// SRP init, before anything made from the password is sent, so trying again can't count toward locking the account.
 +const LOGIN_IDENTITIES: u32 = 60;
 +const LOGIN_IDENTITIES_TIME: Duration = Duration::from_secs(180);
 +// Slashplayed: how many times in a row making a new identity may fail before the login does. A server that
 +// fails now and then (that one failed at 5 of 30) would otherwise end most logins, with so many to make.
 +const NEW_IDENTITY_FAILURES: u32 = 3;
++// Slashplayed: how many identities GrandSlam may refuse before the login's next ones are provisioned without the
++// serial number: every tool sends the same one, so Apple may have blocked it. Sidelight's number too.
++const SERIAL_REFUSALS: u32 = 2;
 +
 +/// Slashplayed: the app the password exchange (SRP init and complete) comes from. Since 2026-12-25 GrandSlam
 +/// answers an init that names none with -20970, "Your account information was entered incorrectly", whatever
@@ -254,7 +358,7 @@ diff -ruN a/isideload/src/auth/apple_account.rs b/isideload/src/auth/apple_accou
  #[derive(Debug, Clone)]
  pub enum LoginState {
      LoggedIn,
-@@ -201,7 +242,7 @@
+@@ -201,7 +246,7 @@
          }
  
          self.login_state = self
@@ -263,7 +367,7 @@ diff -ruN a/isideload/src/auth/apple_account.rs b/isideload/src/auth/apple_accou
              .await
              .context("Failed to log in to Apple ID")?;
  
-@@ -307,7 +348,7 @@
+@@ -307,7 +352,7 @@
                  LoginState::NeedsLogin => {
                      debug!("Logging in again...");
                      self.login_state = self
@@ -272,7 +376,7 @@ diff -ruN a/isideload/src/auth/apple_account.rs b/isideload/src/auth/apple_accou
                          .await
                          .context("Failed to login again")?;
                  }
-@@ -748,7 +789,54 @@
+@@ -748,7 +793,55 @@
          Ok(headers)
      }
  
@@ -286,7 +390,7 @@ diff -ruN a/isideload/src/auth/apple_account.rs b/isideload/src/auth/apple_accou
 +    // would need another code.
 +    async fn login_inner(&mut self, password: &str, max_runs: u32) -> Result<LoginState, Report> {
 +        let mut runs = 0;
-+        let (mut identities, started) = (1, Instant::now());
++        let (mut identities, mut refusals, started) = (1, 0, Instant::now());
 +        loop {
 +            match self.login_pair(password).await? {
 +                LoginPair::Done(state) => return Ok(state),
@@ -294,6 +398,7 @@ diff -ruN a/isideload/src/auth/apple_account.rs b/isideload/src/auth/apple_accou
 +                    if self.spd.is_some() {
 +                        return Err(e);
 +                    }
++                    refusals += 1;
 +                    let mut failures = 0;
 +                    loop {
 +                        if identities >= LOGIN_IDENTITIES || started.elapsed() >= LOGIN_IDENTITIES_TIME {
@@ -302,7 +407,7 @@ diff -ruN a/isideload/src/auth/apple_account.rs b/isideload/src/auth/apple_accou
 +                        identities += 1;
 +                        warn!("GrandSlam refused the anisette identity, making a new one");
 +                        self.grandslam_client.say_busy(Busy::NewIdentity(identities));
-+                        match self.anisette_generator.new_identity(&self.grandslam_client).await {
++                        match self.anisette_generator.new_identity(&self.grandslam_client, refusals < SERIAL_REFUSALS).await {
 +                            Ok(()) => break,
 +                            Err(e) => {
 +                                failures += 1;
@@ -328,7 +433,7 @@ diff -ruN a/isideload/src/auth/apple_account.rs b/isideload/src/auth/apple_accou
          let anisette_data = self
              .anisette_generator
              .get_anisette_data(self.grandslam_client.clone())
-@@ -781,9 +869,14 @@
+@@ -781,9 +874,14 @@
                  .await
                  .context("Failed to send resynced init request")?;
          }
@@ -345,7 +450,7 @@ diff -ruN a/isideload/src/auth/apple_account.rs b/isideload/src/auth/apple_accou
  
          debug!("Login step 1 completed");
  
-@@ -843,20 +936,28 @@
+@@ -843,20 +941,28 @@
  
          debug!("Sending proof login request");
  
@@ -378,7 +483,7 @@ diff -ruN a/isideload/src/auth/apple_account.rs b/isideload/src/auth/apple_accou
              .context("GrandSlam error during proof login request")?;
  
          debug!("Login step 2 response received, verifying server proof");
-@@ -888,14 +989,14 @@
+@@ -888,14 +994,14 @@
          debug!("Login step 2 completed");
  
          if let Some(plist::Value::String(s)) = status.get("au") {
@@ -395,7 +500,7 @@ diff -ruN a/isideload/src/auth/apple_account.rs b/isideload/src/auth/apple_accou
          }
  
          if let Some(plist::Value::Integer(hsc)) = status.get("hsc") {
-@@ -904,7 +1005,7 @@
+@@ -904,7 +1010,7 @@
                  Some(409) => {
                      info!("2FA code already sent");
                      self.update_trusted_numbers().await;
@@ -404,7 +509,7 @@ diff -ruN a/isideload/src/auth/apple_account.rs b/isideload/src/auth/apple_accou
                  }
                  Some(code) => {
                      warn!("Unknown status code {}: {:?}", code, status);
-@@ -915,7 +1016,7 @@
+@@ -915,7 +1021,7 @@
              }
          }
  
@@ -413,7 +518,7 @@ diff -ruN a/isideload/src/auth/apple_account.rs b/isideload/src/auth/apple_accou
      }
  
      pub async fn get_app_token(&mut self, app: &str) -> Result<AppToken, Report> {
-@@ -973,7 +1074,7 @@
+@@ -973,7 +1079,7 @@
  
          let resp = self
              .grandslam_client
@@ -422,7 +527,7 @@ diff -ruN a/isideload/src/auth/apple_account.rs b/isideload/src/auth/apple_accou
              .await
              .context("Failed to send app token request")?
              .check_grandslam_error()
-@@ -1047,7 +1148,7 @@
+@@ -1047,7 +1153,7 @@
  
          Ok(self
              .grandslam_client
