@@ -181,10 +181,12 @@ impl AnisetteDataGenerator {
         }
     }
 
-    /// Slashplayed: drops the identity and provisions a new one, for when Apple refuses this one.
+    /// Slashplayed: drops the identity and provisions a new one, with its data, for when Apple refuses this one.
     pub async fn new_identity(&mut self, gs: &Arc<GrandSlam>) -> Result<(), Report> {
         self.data = None;
-        self.provider.write().await.provision(gs, true).await
+        self.provider.write().await.provision(gs, true).await?;
+        self.get_anisette_data(gs.clone()).await?;
+        Ok(())
     }
 
     pub async fn get_client_info(&self) -> Result<AnisetteClientInfo, Report> {
