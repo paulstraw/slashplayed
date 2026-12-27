@@ -199,6 +199,8 @@ fn apple(path: &str, body: &[u8], named: bool, serial: &str, script: &[Init], se
 /// Holds a connection open. From here nothing is left to happen but the client's own timer, which paused time
 /// runs at once.
 async fn say_nothing() {
+    // Time for the client to read a WebSocket's handshake: paused before that, the timer run is its connect's.
+    tokio::time::sleep(Duration::from_millis(100)).await;
     tokio::time::pause();
     std::future::pending().await
 }
