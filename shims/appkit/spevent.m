@@ -807,6 +807,16 @@ static double sp_chord_window(void) {
     return w;
 }
 
+// A pinch's wheel event, as a trackpad's scroll has it (scroll:): ten points are a delta of one.
+static void sp_pinch_post(int notch, NSUInteger phase) {
+    SPEvent *e = sp_event(SPScrollWheel);
+    e->scrollingDeltaY = notch * 10;
+    e->deltaY = notch;
+    e->precise = YES;
+    e->phase = phase;
+    sp_post(e);
+}
+
 // ---- the touch edit menu (iPhone and iPad)
 //
 // With no hardware keyboard there's no Cmd+V or Cmd+C, so a gesture opens iOS's edit menu with Paste and
@@ -821,9 +831,9 @@ static double sp_chord_window(void) {
 //
 // The gesture is two fingers held still for half a second, the menu opening as they lift. It rides on the
 // chord rather than taking a finger count of its own, since each count already presses a button players
-// bind (a three-finger tap's middle click can be an autowalk toggle): the right button still goes down
-// at once and comes up at the lift, and a right press held that long without a move didn't interact
-// with an NPC under it (Anniversary, iPhone 16 Pro): only the menu came up.
+// bind (a three-finger tap's middle click can be an autowalk toggle). Two fingers' right press waits for
+// them to move or lift (sp_pair_began:), and held that long they press nothing: the press would be a quick
+// click as they lift, on whatever is under them.
 // The menu opens at the lift rather than during the hold, so a still moment in a two-finger mouselook
 // doesn't bring it up while the fingers are down, and any move past a tap's slop cancels it.
 #endif
@@ -834,6 +844,10 @@ static double sp_chord_window(void) {
     NSMapTable<UITouch *, NSValue *> *_chord_at;      // where each of them landed
     NSMapTable<UITouch *, NSNumber *> *_finger_button;  // the button (UIKit's bit) a resolved chord's finger holds
     NSUInteger _chord_gen;                // bumped on resolve, so a stale window timer does nothing
+    NSArray<UITouch *> *_pair;            // two fingers that may pinch, or do
+    CGPoint _pair_mid;                    // the point between them as the second landed (UIKit)
+    CGFloat _pair_apart;                  // their distance then, and at the last notch once they pinch
+    BOOL _pinching;                       // they pinched: no finger presses anything until all are up
     UIEventButtonMask _pointer_mask;      // the buttons the pointer touch last reported
     UIEventButtonMask _mask;              // the buttons reported down
     CGPoint _scroll_last;
@@ -1165,6 +1179,10 @@ static double sp_chord_window(void) {
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     for (UITouch *t in touches) {
+#if !TARGET_OS_VISION
+        // Two fingers still waiting past the window press right; this one isn't of their chord.
+        if (_chord.count == 2 && t.timestamp - _press_at > sp_chord_window()) [self sp_chord_resolve];
+#endif
         // A pinch has no pointer to draw a cursor at.
         if (!_touches.count) {
             sp_pointer_inside = t.type == UITouchTypeIndirectPointer;
@@ -1181,6 +1199,7 @@ static double sp_chord_window(void) {
 #if !TARGET_OS_VISION
         sp_keyboard_touched([t locationInView:self]);  // the box typed in may have lost focus, or another have it
         [self sp_press_began:t];
+        [self sp_pair_began:t];
         // A chord starts with a finger that's the only touch, and takes fingers until it's resolved.
         if (sp_finger(t) && (_chord.count || _touches.count == 1)) {
             [_chord addObject:t];
@@ -1191,7 +1210,7 @@ static double sp_chord_window(void) {
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(sp_chord_window() * NSEC_PER_SEC)),
                                dispatch_get_main_queue(), ^{
                     SPInputView *me = weak;
-                    if (me && me->_chord_gen == gen) [me sp_chord_resolve];
+                    if (me && me->_chord_gen == gen && !me->_pair) [me sp_chord_resolve];
                 });
             }
         }
@@ -1231,6 +1250,67 @@ static double sp_chord_window(void) {
     CGPoint now = [self sp_location:lead];
     if (now.x != sp_pointer.x || now.y != sp_pointer.y) sp_mouse_moved_to(now, sp_motion_type(), NO);
 }
+
+// The chord's fingers press nothing, now or later.
+- (void)sp_chord_drop {
+    for (UITouch *t in _chord) [_finger_button setObject:@0 forKey:t];
+    [_chord removeAllObjects];
+    [_chord_at removeAllObjects];
+    _chord_gen++;
+}
+
+// ---- pinch to zoom (iPhone and iPad)
+//
+// Two fingers going apart or together turn the mouse wheel, the game's camera zoom. A right press can't be
+// taken back, so a two-finger chord presses nothing until its fingers move (sp_pair_moved) or lift. A
+// pinch's fingers often land further apart than the chord's window, so a second one soon after a first
+// that hasn't moved can pinch too, though the first has pressed left by then.
+// t: just added to _touches.
+- (void)sp_pair_began:(UITouch *)t {
+    if (_pinching) {
+        [_finger_button setObject:@0 forKey:t];
+        return;
+    }
+    _pair = nil;
+    if (_touches.count != 2 || _touches.firstObject != _press || _press_moved || t.timestamp - _press_at > 0.25) return;
+    _pair = [_touches copy];
+    CGPoint a = [_press locationInView:self], b = [t locationInView:self];
+    _pair_mid = CGPointMake((a.x + b.x) / 2, (a.y + b.y) / 2);
+    _pair_apart = hypot(a.x - b.x, a.y - b.y);
+}
+
+// NO once the two are dragging rather than pinching: the chord's press, and the moves, are as ever.
+- (BOOL)sp_pair_moved {
+    CGPoint a = [_pair[0] locationInView:self], b = [_pair[1] locationInView:self];
+    CGPoint mid = CGPointMake((a.x + b.x) / 2, (a.y + b.y) / 2);
+    CGFloat apart = hypot(a.x - b.x, a.y - b.y);
+    if (!_pinching) {
+        CGFloat spread = fabs(apart - _pair_apart), drag = hypot(mid.x - _pair_mid.x, mid.y - _pair_mid.y);
+        if (fmax(spread, drag) < 12) return YES;
+        if (spread <= drag) {
+            _pair = nil;
+            [self sp_chord_resolve];
+            return NO;
+        }
+        _pinching = YES;
+        _press = nil;  // no edit menu
+        // A left press already down moves before it comes up, so it's a drag's end and not a click.
+        if (!_chord.count) sp_mouse_moved_to(sp_from_uikit(a), sp_motion_type(), NO);
+        [self sp_chord_drop];
+        for (UITouch *t in _pair) [_finger_button setObject:@0 forKey:t];
+        [self sp_buttons:0 at:sp_pointer];
+        // The wheel goes to what's under the cursor.
+        if (!sp_mouse_frozen) sp_mouse_moved_to(sp_from_uikit(mid), sp_motion_type(), NO);
+        static int logged;
+        if (logged++ < 20) sp_stub_log("input: pinch");
+        sp_pinch_post(0, 1);
+    }
+    // Apart is the wheel up, zooming in: a notch for every 24 points.
+    int notches = (apart - _pair_apart) / 24;
+    _pair_apart += notches * 24;
+    for (int i = 0; i < abs(notches); i++) sp_pinch_post(notches > 0 ? 1 : -1, 4);
+    return YES;
+}
 #endif
 
 // The touch that moves the mouse. On an iPhone, whichever moved: its pointer touch can stay on after
@@ -1264,6 +1344,14 @@ static double sp_chord_window(void) {
     UITouch *first = _touches.firstObject;
     [_touches removeObjectsInArray:touches.allObjects];
     [_chord removeObjectsInArray:touches.allObjects];
+#if !TARGET_OS_VISION
+    if ([_pair firstObjectCommonWithArray:touches.allObjects]) {
+        if (_pinching) sp_pinch_post(0, 8);
+        _pair = nil;
+        [self sp_chord_drop];
+    }
+    if (!_touches.count) _pinching = NO;
+#endif
     for (UITouch *t in touches) {
         [_chord_at removeObjectForKey:t];
         [_finger_button removeObjectForKey:t];
@@ -1279,6 +1367,8 @@ static double sp_chord_window(void) {
     if (!_touches.count || ![touches intersectsSet:[NSSet setWithArray:_touches]]) return;
 #if !TARGET_OS_VISION
     [self sp_press_moved:touches];
+    if (_pair && event.timestamp - _press_at > sp_chord_window() && [self sp_pair_moved]) return;
+    if (_pinching) return;
 #endif
     if (_chord.count) return;  // the press, and the moves after it, wait for the chord (sp_chord_resolve)
     UITouch *mover = [self sp_mover:touches];
@@ -1289,8 +1379,10 @@ static double sp_chord_window(void) {
 
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
 #if !TARGET_OS_VISION
-    // A finger lifting in the window resolves the chord first, so a quick tap is a click.
-    if ([touches intersectsSet:[NSSet setWithArray:_chord]]) [self sp_chord_resolve];
+    // A finger lifting in the window resolves the chord first, so a quick tap is a click. Two that were
+    // held still for the edit menu press nothing (sp_remove: drops them).
+    BOOL held = _pair && touches.anyObject.timestamp - _press_at >= 0.5;
+    if (!held && [touches intersectsSet:[NSSet setWithArray:_chord]]) [self sp_chord_resolve];
 #endif
     CGPoint p = _touches.count > touches.count ? sp_pointer : [self sp_location:[self sp_mover:touches]];
     [self sp_remove:touches];
