@@ -549,7 +549,9 @@ static size_t sp_hover_count;
             v = views[i];
         } else {
             v = [[UIView alloc] init];
+#if !TARGET_OS_TV
             v.hoverStyle = [UIHoverStyle styleWithShape:[UIShape rectShapeWithCornerRadius:4]];
+#endif
             [self addSubview:v];
         }
         CGRect r = sp_hover_rects[i];
@@ -689,6 +691,9 @@ static BOOL sp_pointer_lock_wanted(void) {
     return on;
 }
 
+#if TARGET_OS_TV
+#include "spremote.m"  // an Apple TV has no touches, pointer, hover, or edit menu: its own SPInputView
+#else
 static void sp_pointer_lock_update(void) {
     if (sp_pointer_lock_wanted()) [sp_window.rootViewController setNeedsUpdateOfPrefersPointerLocked];
 }
@@ -1341,6 +1346,7 @@ static double sp_chord_window(void) {
     [self pressesEnded:presses withEvent:event];
 }
 @end
+#endif
 
 static UIViewController *sp_make_root_view_controller(void) {
     UIViewController *vc = [[SPRootViewController alloc] init];
@@ -1421,6 +1427,9 @@ static UIViewController *sp_make_root_view_controller(void) {
         sp_stub_log([NSString stringWithFormat:@"input: cursor warped to %.0f,%.0f", p.x, p.y].UTF8String);
     if (sp_assistive_mouse() && !sp_mouse_frozen) sp_set_apart(p);
     else sp_mouse = p;
+#if TARGET_OS_TV
+    if (!sp_mouse_frozen) sp_pointer = p;  // no system pointer to come back to
+#endif
     sp_cursor_update();
 }
 + (BOOL)sp_cursorVisible {
@@ -1688,6 +1697,9 @@ static void sp_quit_drill(NSApplication *app) {
     sp_window_track_scene();
     sp_key_repeats();
     sp_touchpad_poll();
+#if TARGET_OS_TV
+    sp_remote_poll();
+#endif
     for (NSUInteger i = 0; i < sp_events.count; i++) {
         SPEvent *e = sp_events[i];
         if (!(mask & (1ull << e->type))) continue;

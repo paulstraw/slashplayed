@@ -26,7 +26,8 @@ import yaml
 
 # The device platform (SP_PLATFORM, as in scripts/platform.sh): its SDK, and the clang target the
 # generated shims build with. The docs here say visionOS; with ios it's the iPhoneOS SDK instead.
-PLATFORMS = {"xros": ("xros", "arm64-apple-xros1.0"), "ios": ("iphoneos", "arm64-apple-ios26.0")}
+PLATFORMS = {"xros": ("xros", "arm64-apple-xros1.0"), "ios": ("iphoneos", "arm64-apple-ios26.0"),
+             "tvos": ("appletvos", "arm64-apple-tvos27.0")}
 PLATFORM = os.environ.get("SP_PLATFORM", "xros")
 SDK_NAME, SHIM_TARGET = PLATFORMS[PLATFORM]
 

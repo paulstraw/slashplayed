@@ -102,23 +102,26 @@ private struct GameButton<Label: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let face = spFace(21, .title3, 34, typeSize), ornaments = !typeSize.isAccessibilitySize
+        let face = spFace(21 * tvScale, .title3, 34 * tvScale, typeSize), ornaments = !typeSize.isAccessibilitySize
         HStack(spacing: 9) {
             if ornaments { Ornament().accessibilityHidden(true) }
-            label.font(Font(face as CTFont)).kerning(0.3 * face.pointSize / 21).foregroundStyle(ground)
+            label.font(Font(face as CTFont)).kerning(0.3 * face.pointSize / (21 * tvScale)).foregroundStyle(ground)
                 .multilineTextAlignment(.center)
             if ornaments { Ornament().scaleEffect(x: -1).accessibilityHidden(true) }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, minHeight: height)
+        .frame(maxWidth: .infinity, minHeight: height * tvScale)
         .background(GameFrame())
         .contentShape(Octagon(cut: 14))
         // The headset's highlight where the eyes rest (and the iPad's pointer), in the button's shape (near
         // enough: its corners are cut).
+        #if !os(tvOS)
         .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 12))
         .hoverEffect(.highlight)
+        #endif
         .opacity(pressed ? 0.7 : 1)
+        .tvFocus()
     }
 }
 
@@ -130,7 +133,7 @@ struct FrameFieldStyle: TextFieldStyle {
             .foregroundStyle(.white)
             .tint(gold)
             .padding(.horizontal, 14)
-            .frame(minHeight: height)
+            .frame(minHeight: height * tvScale)
             .background(Octagon(cut: 6).fill(well))
             .overlay(Octagon(cut: 6).strokeBorder(gold, lineWidth: 1.5))
     }
@@ -158,7 +161,7 @@ struct LauncherScreen<Controls: View>: View {
                 // words while it shows, and in the scroll view a longer heading kept the old one's single line
                 // and was cut ("This patch needs a Slashplayed up...").
                 VStack(spacing: 24) {
-                    Text(title).font(goodmountain(30, .title)).foregroundStyle(gold)
+                    Text(title).font(goodmountain(30 * tvScale, .title)).foregroundStyle(gold)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(message).foregroundStyle(gold.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
                     if !model.status.isEmpty {
@@ -169,12 +172,13 @@ struct LauncherScreen<Controls: View>: View {
                 }
                 .multilineTextAlignment(.center)
                 .padding(24)
-                .frame(maxWidth: 600)
+                .frame(maxWidth: 600 * tvScale)
                 .frame(maxWidth: .infinity, minHeight: geo.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
         .background(ground.ignoresSafeArea())
+        .backLeaves()
     }
 }
 

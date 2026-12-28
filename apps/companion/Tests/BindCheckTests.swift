@@ -182,7 +182,7 @@ final class BindCheckTests: XCTestCase {
         let install = URL(fileURLWithPath: env["SP_INSTALL"] ?? "/Applications/World of Warcraft")
         let clients = Flavor.installed(in: install).map { ($0.rawValue, $0.clientExecutable(in: install)) }
         XCTAssertFalse(clients.isEmpty)
-        for platform in ["xros", "ios"] {
+        for platform in ["xros", "ios", "tvos"] {
             let manifest = try BindCheck.Manifest(ClientAssemblyTests.repo.appending(path: "build/\(platform)/exports.json"))
             for (flavor, client) in clients {
                 let result = try await BindCheck.check(thin(client), against: manifest)

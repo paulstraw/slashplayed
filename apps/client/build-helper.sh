@@ -20,6 +20,6 @@ IDEVICE=../../work/idevice
 # keeps the code to extension-safe API.
 # shellcheck disable=SC2046 # native-libs.txt is a list of linker flags
 xcrun --sdk $SP_SDK swiftc -target $SP_TARGET -O -parse-as-library -application-extension \
-  -Xlinker -e -Xlinker _NSExtensionMain -D SP_IDEVICE -I "$IDEVICE/include" -I helper/iokit \
+  -Xlinker -e -Xlinker _NSExtensionMain -D SP_IDEVICE -I "$IDEVICE/include" -I helper/iokit ${SP_FRAMEWORKS:+-F"$SP_FRAMEWORKS"} \
   helper/Helper.swift helper/Device.swift helper/Pair.swift spwg.swift "$IDEVICE/$SP_PLATFORM/libidevice_ffi.a" \
   $(cat "$IDEVICE/$SP_PLATFORM/native-libs.txt") -o "$OUT"

@@ -44,6 +44,9 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSHumanReadableCopyright: Copyright © 2026 Straw Dynamics. MIT License.
         LSApplicationCategoryType: public.app-category.developer-tools
+        # An Apple TV is paired over the network (ManualPairing.swift).
+        NSBonjourServices: [_remotepairing-manual-pairing._tcp]
+        NSLocalNetworkUsageDescription: Slashplayed Companion finds your Apple TV on your network to pair with it.
         # Sparkle: checks run on its schedule with no first-launch permission prompt, but an update is
         # never installed without the user's say-so. Settings' toggle writes SUEnableAutomaticChecks to
         # the defaults, which win over this.
@@ -143,6 +146,7 @@ targets:
       - Sources/GameFiles.swift
       - Sources/GameInstall.swift
       - Sources/GameStore.swift
+      - Sources/ManualPairing.swift
       - Sources/SetupStatus.swift
       - Sources/Shell.swift
       - Sources/Signing.swift

@@ -27,13 +27,14 @@
 #include <mach-o/loader.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#import "../../shims/sphome.h"  // sp_home_directory
 #import "spapple/spapple.h"
 
 static NSString *const service = @"Slashplayed Apple token";
 static NSString *const account = @"token";
 static NSString *const pushed = @"Library/spappletoken.json";
 
-static NSString *home(NSString *relative) { return [NSHomeDirectory() stringByAppendingPathComponent:relative]; }
+static NSString *home(NSString *relative) { return [sp_home_directory() stringByAppendingPathComponent:relative]; }
 
 static NSMutableData *keychain_get(void) {
     CFTypeRef out = NULL;

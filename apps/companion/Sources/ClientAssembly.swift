@@ -12,7 +12,7 @@ enum ClientAssembly {
 
     /// A device platform's build settings, as scripts/platform.sh sets them (keep the two in step).
     struct Platform: Equatable {
-        /// scripts/platform.sh's SP_PLATFORM: xros or ios.
+        /// scripts/platform.sh's SP_PLATFORM: xros, ios, or tvos.
         var name: String
         /// The deployment target, also MinimumOSVersion (SP_MINOS).
         var minOS: String
@@ -25,6 +25,9 @@ enum ClientAssembly {
         /// both the keys naming the app icon (the bundled icon/, apps/client/build-icons.sh), as actool's
         /// partial Info.plist has them.
         var platformKeys: String
+        /// @HELPER_POINT@: the extension point the JIT helper claims. Apple's AR viewer point, except on tvOS, whose
+        /// installd doesn't know it (AppexBundleUnknownExtensionPointIdentifier).
+        var helperPoint = "com.apple.ar.viewer"
 
         static let xros = Platform(name: "xros", minOS: "27.0",
                                    plistPlatform: "XROS", dtPlatform: "xros", family: "<integer>7</integer>",
@@ -51,7 +54,23 @@ enum ClientAssembly {
                                       + "<key>GCSupportedGameControllers</key><array><dict>"
                                       + "<key>ProfileName</key><string>ExtendedGamepad</string></dict></array>")
 
-        static func named(_ name: String) -> Platform? { [xros, ios].first { $0.name == name } }
+        // The 2026 Apple TV 4K, as scripts/platform.sh's tvos: the icon and top shelf image are assets
+        // (icons/tvos.xcassets), and the controllers are the gamepad the client reads and the Siri Remote.
+        static let tvos = Platform(name: "tvos", minOS: "27.0",
+                                   plistPlatform: "AppleTVOS", dtPlatform: "appletvos", family: "<integer>3</integer>",
+                                   platformKeys: "<key>UILaunchScreen</key><dict/><key>CFBundleIcons</key><dict>"
+                                       + "<key>CFBundlePrimaryIcon</key><string>App Icon</string></dict>"
+                                       + "<key>TVTopShelfImage</key><dict><key>TVTopShelfPrimaryImageWide</key>"
+                                       + "<string>Top Shelf Image Wide</string></dict>"
+                                       + "<key>LSApplicationCategoryType</key><string>public.app-category.games</string>"
+                                       + "<key>GCSupportsControllerUserInteraction</key><true/>"
+                                       + "<key>GCSupportedGameControllers</key><array><dict>"
+                                       + "<key>ProfileName</key><string>ExtendedGamepad</string></dict><dict>"
+                                       + "<key>ProfileName</key><string>MicroGamepad</string></dict></array>"
+                                       + "<key>GCSupportsMultipleMicroGamepads</key><true/>",
+                                   helperPoint: "com.apple.services")
+
+        static func named(_ name: String) -> Platform? { [xros, ios, tvos].first { $0.name == name } }
     }
 
     /// The on-device JIT helper (apps/client/helper): PlugIns/<helperName>.appex, executable <helperName>.
@@ -117,6 +136,7 @@ enum ClientAssembly {
             .replacingOccurrences(of: "@DTPLATFORM@", with: platform.dtPlatform)
             .replacingOccurrences(of: "@MINOS@", with: platform.minOS)
             .replacingOccurrences(of: "@FAMILY@", with: platform.family)
+            .replacingOccurrences(of: "@HELPER_POINT@", with: platform.helperPoint)
             .replacingOccurrences(of: "@PLATFORM_KEYS@", with: platform.platformKeys)
     }
 
@@ -171,7 +191,7 @@ enum ClientAssembly {
 
     /// The addons the device app carries, at addons/<name>/ (as addon/ has them), which its launcher puts
     /// in each game's folder before the client loads (apps/client/spcdn.m's sp_addons_place: SPMovie on every
-    /// device, SPHover on the headset, SPKeyboard on the iPad and iPhone), as build.sh's app has them. All on
+    /// device, SPHover on the headset, SPKeyboard elsewhere), as build.sh's app has them. All on
     /// both platforms: the launcher decides. bundle-resources.sh bundles them in Resources/addons/.
     static let addonFiles = ["SPMovie/SPMovie.toc", "SPMovie/SPMovie.lua", "SPHover/SPHover.toc", "SPHover/SPHover.lua",
                              "SPKeyboard/SPKeyboard.toc", "SPKeyboard/SPKeyboard.lua"]

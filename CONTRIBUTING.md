@@ -10,15 +10,15 @@ shims, or the launcher, read the internals page that covers it.
 
 Install these first:
 
-- An Apple Silicon Mac on macOS 15 or later, with Xcode 27 and its visionOS and iOS platforms and
+- An Apple Silicon Mac on macOS 15 or later, with Xcode 27 and its visionOS, iOS, and tvOS platforms and
   Metal toolchain.
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`.
 - [rustup](https://rustup.rs). The build scripts pick their own pinned Rust toolchain.
 - Python 3.
 - To change the addons: `cc` and Lua, for `addon/test/test.sh`.
 - For device work: an Apple Account signed in to Xcode (a paid team, or a free Personal Team);
-  a Vision Pro, an M1-or-later iPad, the iPad (A16), or the A17 Pro iPad mini, or an iPhone 14 Pro, iPhone 15, or later, paired, with Developer Mode on;
-  and a loopback VPN on the device, one that sends 10.7.0.1 back to it (LocalDevVPN, redownloaded from
+  a Vision Pro, an M1-or-later iPad, the iPad (A16), or the A17 Pro iPad mini, or an iPhone 14 Pro, iPhone 15, or later, or the 2026 Apple TV 4K (paid team only), paired, with Developer Mode on;
+  and, except on an Apple TV, a loopback VPN on the device, one that sends 10.7.0.1 back to it (LocalDevVPN, redownloaded from
   your App Store purchases, or another; see the [README's requirements](README.md#requirements)).
 
 Then, from a fresh clone (idevice, spapple, and the font are once, and again after their pins change;
@@ -28,13 +28,14 @@ spapple also after a change to `apps/client/spapple`):
 scripts/build-idevice.sh macos   # idevice, from source, into work/idevice/
 scripts/build-idevice.sh ios
 scripts/build-idevice.sh xros
+scripts/build-idevice.sh tvos
 scripts/build-spapple.sh         # the device app's profile renewal, from source, into work/spapple/
 scripts/fetch-font.sh            # the start screen's font, into work/fonts/
 apps/companion/build.sh          # build/companion/Slashplayed Companion.app, shims included
 apps/companion/test.sh           # the companion's unit tests
 ```
 
-`shims/build.sh <xros|ios>` builds the shims on their own. The companion you build works like the
+`shims/build.sh <xros|ios|tvos>` builds the shims on their own. The companion you build works like the
 released one: it finds your team in Xcode and your device with `devicectl`, and fetches the game
 client from Blizzard's CDN. It needs no configuration and no game install on the Mac.
 
@@ -64,7 +65,7 @@ client from Blizzard's CDN. It needs no configuration and no game install on the
   fills it in).
 - Keep each PR to one focused change.
 - CI must pass: the tree checks, the addon tests, idevice built from source, the unsigned companion
-  build (with the shims for both platforms), the companion tests, the guest loader's test, and
+  build (with the shims for every platform), the companion tests, the guest loader's test, and
   slashplayed-companion's build and tests on Linux and Windows.
 - Say what you tested and how: unit tests, and which game on which device and OS version. Reviewers
   can't see your device, so describe anything that only shows there.

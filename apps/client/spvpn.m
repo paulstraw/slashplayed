@@ -57,6 +57,15 @@
 void sp_launch_say(NSString *s);  // launcher.m
 void (^sp_launch_uikit(void))(double);  // launcher.m
 
+// The words that differ on an Apple TV, which has a remote and no touch screen.
+#if TARGET_OS_TV
+#define SP_TAP @"Choose"
+#define SP_OS @"tvOS"
+#else
+#define SP_TAP @"Tap"
+#define SP_OS @"iOS"
+#endif
+
 static void say(NSString *s) { sp_launch_say([@"vpn: " stringByAppendingString:s]); }
 
 static double now(void) { return CFAbsoluteTimeGetCurrent(); }
@@ -406,7 +415,7 @@ static void tunnel_on(void (^done)(NSString *problem)) {
                 // launches show the screen rather than ask again by themselves.
                 say([@"the VPN configuration wasn't saved: " stringByAppendingString:error_text(e)]);
                 if (asked) set_pref(declined_key, YES);
-                return done(@"Slashplayed's VPN wasn't added. Tap Turn On, then Allow, or use another VPN.");
+                return done(@"Slashplayed's VPN wasn't added. " SP_TAP @" Turn On, then Allow, or use another VPN.");
             }
             set_pref(declined_key, NO);
             // A saved configuration has to be loaded again before it starts (NEVPNErrorConfigurationInvalid otherwise).
@@ -521,10 +530,10 @@ NSString *sp_vpn_wait(void (^*pump)(double), NSString *noun) {
                     say([NSString stringWithFormat:@"Slashplayed's VPN is on, after %.2f s with no screen", now() - t]);
                     return nil;
                 }
-                if (err != ECONNREFUSED) problem = @"Slashplayed's VPN is on, but nothing answers through it yet. Tap Turn On to start it again.";
+                if (err != ECONNREFUSED) problem = @"Slashplayed's VPN is on, but nothing answers through it yet. " SP_TAP @" Turn On to start it again.";
             }
         } else if (mode == MODE_OWN && err != ECONNREFUSED && !ownUp) {
-            problem = @"You didn't allow Slashplayed's VPN. Tap Turn On, then Allow, or use another VPN.";
+            problem = @"You didn't allow Slashplayed's VPN. " SP_TAP @" Turn On, then Allow, or use another VPN.";
         }
     }
     BOOL localDevVPN = has_localdevvpn();
@@ -549,7 +558,7 @@ NSString *sp_vpn_wait(void (^*pump)(double), NSString *noun) {
     sp_vpn_wireguard(screen, wg);
     sp_vpn_refused(screen, refused);
     if (!refused && busy)
-        sp_screen_status(screen, tunnel_asking ? @"Allow Slashplayed's VPN when iOS asks." : @"Still turning on Slashplayed's VPN…");
+        sp_screen_status(screen, tunnel_asking ? @"Allow Slashplayed's VPN when " SP_OS @" asks." : @"Still turning on Slashplayed's VPN…");
     else if (!refused && problem) sp_screen_status(screen, problem);
     [root presentViewController:screen animated:NO completion:nil];
     // One line: the companion follows it (ClientLauncher.Marker.vpnOff).

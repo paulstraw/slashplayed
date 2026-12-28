@@ -488,7 +488,7 @@ final class Onboarding {
     func warnings(for d: DeviceInfo) -> [String] {
         var warnings: [String] = []
         if let reason = d.device.blockedReason(model: d.model) { warnings.append(reason) }
-        if d.device.kind != .headset, games(d).contains(.retail), let note = Flavor.retailNote(noun: d.device.noun, free: freeSpace[d.id]) {
+        if d.device.kind.hasUSB, games(d).contains(.retail), let note = Flavor.retailNote(noun: d.device.noun, free: freeSpace[d.id]) {
             warnings.append(note)
         }
         // Only a device that copies the Mac's game files needs room for them up front.

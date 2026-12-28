@@ -16,6 +16,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <zlib.h>
+#import "../../shims/sphome.h"  // sp_home_directory
 
 // A zip that big is no addon (All The Things, among the largest, is 19 MB packed): refused before it's
 // read, and its unpacked total too, so a crafted one can't fill the device.
@@ -780,7 +781,7 @@ NSString *sp_addons_remove(NSString *ident, NSString *game, NSString *record, NS
 
 static NSString *const catalog_url = @"https://paulstraw.github.io/slashplayed-addons/addons.json";
 
-static NSString *home(NSString *relative) { return [NSHomeDirectory() stringByAppendingPathComponent:relative]; }
+static NSString *home(NSString *relative) { return [sp_home_directory() stringByAppendingPathComponent:relative]; }
 static NSString *game_path(NSString *flavor) { return home([NSString stringWithFormat:@"Documents/_%@_", flavor]); }
 static NSString *record_path(NSString *flavor) { return home([NSString stringWithFormat:@"Library/spaddons-%@.json", flavor]); }
 static NSString *staging_path(void) { return home(@"Library/spaddons-staging"); }

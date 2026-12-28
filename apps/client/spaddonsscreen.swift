@@ -221,9 +221,9 @@ struct AddonsView: View {
             updates
             add
         }
-        .listStyle(.insetGrouped)
+        .settingsList()
         .navigationTitle("\(name) Addons")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .toolbar { DoneButton(settings: settings) }
         .onAppear { addons.reload(); addons.refreshOnce() }
         .modifier(AddonAlerts(addons: addons))
@@ -241,6 +241,10 @@ struct AddonsView: View {
                         Spacer()
                         BusyOr(busy: addons.busy.contains(r.id) || (addons.busy.contains("all") && r.update)) {
                             if r.update { Button("Update") { addons.update(r) }.buttonStyle(.borderless) }
+                            #if os(tvOS)
+                            // No swipe or long press on a row here: Remove is a button of its own.
+                            if r.removable { Button("Remove", role: .destructive) { addons.ask = .remove(r) }.buttonStyle(.borderless) }
+                            #endif
                         }
                     }
                     Text(detail(r)).font(.subheadline).foregroundStyle(.secondary)
@@ -253,9 +257,11 @@ struct AddonsView: View {
                         }
                     }
                 }
+                #if !os(tvOS)
                 .swipeActions {
                     if r.removable { Button("Remove", role: .destructive) { addons.ask = .remove(r) } }
                 }
+                #endif
                 .contextMenu {
                     if r.removable { Button("Remove", systemImage: "trash", role: .destructive) { addons.ask = .remove(r) } }
                 }
@@ -291,7 +297,9 @@ struct AddonsView: View {
             BusyOr(busy: addons.busy.contains("link")) {
                 Button("Add from GitHub…") { addons.linkShown = true }
             }
+            #if !os(tvOS)  // no Files app
             Button("Open AddOns Folder") { addons.openFolder() }
+            #endif
         } footer: {
             Text("Each addon downloads from where its author publishes it, checked against Slashplayed’s catalog. Add from GitHub installs the latest release of a repository the catalog doesn’t have.")
         }
@@ -334,10 +342,10 @@ struct AddonBrowseView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .settingsList()
         .searchable(text: $search)
         .navigationTitle("Catalog")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .toolbar { DoneButton(settings: settings) }
         .onAppear { addons.refreshOnce() }
         .modifier(AddonAlerts(addons: addons))
@@ -368,10 +376,10 @@ private struct AddonAlerts: ViewModifier {
                    presenting: addons.ask) { ask in
                 switch ask {
                 case .remove(let r):
-                    Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
+                    Button("Cancel", role: .cancel) {}.alertDefault()
                     Button("Remove", role: .destructive) { addons.remove(r) }
                 case .dependencies(let a, let deps):
-                    Button("Install Both") { addons.install(a, with: deps) }.keyboardShortcut(.defaultAction)
+                    Button("Install Both") { addons.install(a, with: deps) }.alertDefault()
                     Button("Install \(a.name) Only") { addons.install(a, with: []) }
                     Button("Cancel", role: .cancel) {}
                 }

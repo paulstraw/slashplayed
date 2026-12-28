@@ -4,7 +4,7 @@ The Slashplayed Companion for Windows and Linux (`apps/companion-rs`, Rust: the 
 `slashplayed-companion`, and the command line, `slashplayed-cli`, on one library) sets up an iPad or
 iPhone from Windows, Linux, or a Mac without Xcode. It does what the companion does with Xcode and
 devicectl, and nothing the device does for itself: the device installs and updates games, picks their
-region, and writes `.build.info`, `Config.wtf`, and the addons. **Vision Pro stays Mac-only:** there's no
+region, and writes `.build.info`, `Config.wtf`, and the addons. **Vision Pro and Apple TV stay Mac-only.** For Vision Pro, there's no
 public visionOS developer disk image besides Xcode's, and pairing a headset without a Mac is unproven.
 The tool refuses a headset.
 

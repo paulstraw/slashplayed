@@ -1,6 +1,6 @@
 # Slashplayed
 
-**World of Warcraft on your iPad, iPhone, and Apple Vision Pro.**
+**World of Warcraft on your iPad, iPhone, Apple Vision Pro, and Apple TV.**
 
 Slashplayed runs Blizzard's official Mac client, unmodified, directly on your device. Its Apple
 Silicon code runs natively, and missing macOS frameworks are translated to their mobile OS
@@ -23,25 +23,27 @@ Classic**, and **Retail**. They run on an **iPad** with M1 or later (or the iPad
 Pro iPad mini), an **iPhone 13 Pro**, **iPhone 14**, or later, and **Apple Vision Pro**. The 6 GB
 ones (the iPhone 13 Pro, 13 Pro Max, 14, 14 Plus, 14 Pro, 14 Pro Max, 15, and 15 Plus, and the iPad
 (A16)) run the Classic games but not Retail, which needs more memory than they give one app.
+The 2026 **Apple TV 4K** is supported experimentally: only World of Warcraft Forever has been tried, and it
+gets hot and slows down within minutes ([Apple TV](docs/guide.md#apple-tv)).
 In-game voice chat isn't supported on the device yet
 ([#12](https://github.com/paulstraw/slashplayed/issues/12)).
 
 ## Requirements
 
 - An **Apple Silicon Mac** with macOS 15 or later and Xcode, or, for an iPad or iPhone, a **Windows or
-  Linux** computer (see [On Windows or Linux](#on-windows-or-linux)). Vision Pro needs a Mac.
+  Linux** computer (see [On Windows or Linux](#on-windows-or-linux)). Vision Pro and Apple TV need a Mac.
 - An **Apple ID**, signed in to Xcode on a Mac. A free one works, and the app is signed again every 7
-  days; a paid Apple Developer Program membership signs it for a year.
-- Your device on **iPadOS 26, iOS 26, or visionOS 27**. Setup walks you through pairing it with the
+  days; a paid Apple Developer Program membership signs it for a year. An Apple TV needs a paid one.
+- Your device on **iPadOS 26, iOS 26, visionOS 27, or tvOS 27**. Setup walks you through pairing it with the
   computer and turning on Developer Mode.
 - A **Battle.net account** with an active World of Warcraft subscription. The game doesn't need to be
   installed on the Mac.
 - On a Vision Pro, a **hardware keyboard** for typing in the game, which has no on-screen keyboard
-  there (an iPad or iPhone has one). On an iPhone, a mouse needs AssistiveTouch on, with its Perform Touch
+  there (an iPad, iPhone, or Apple TV has one). On an iPhone, a mouse needs AssistiveTouch on, with its Perform Touch
   Gestures off.
 - A **loopback VPN on the device**, turned on when the game starts: a VPN that sends 10.7.0.1 back to
   the device itself, so Slashplayed's helper reaches the device's own developer services through it.
-  Only the iPad, iPhone, or Vision Pro needs it; the Mac, PC, or Linux computer doesn't. **With a paid
+  Only the device you play on needs it; the Mac, PC, or Linux computer doesn't. **With a paid
   Apple Developer Program team, Slashplayed has its own** and turns it on itself: the first time, tap
   **Allow** when the device asks to add Slashplayed's VPN configuration, and there's nothing else to
   install. A free Apple Account can't have it (Apple refuses Personal Teams the Network Extensions
@@ -77,8 +79,8 @@ In-game voice chat isn't supported on the device yet
 3. Open Slashplayed on the device and tap a game. The first start takes a few minutes while the game
    downloads its data from Blizzard; after that, it fetches each zone as you reach it.
 4. Sign in with your Battle.net email and password. Slashplayed keeps them in the device's keychain,
-   so you sign in once. Type an authenticator code on a hardware keyboard, or on an iPad or iPhone, the
-   on-screen keyboard (tap the code's box, then the keyboard button in the top right corner).
+   so you sign in once. Type an authenticator code on a hardware keyboard, or on an iPad, iPhone, or
+   Apple TV, the on-screen keyboard (tap the code's box, then the keyboard button in the top right corner).
 5. From then on, play from the device alone. When Blizzard patches a game, the device updates it
    itself, or the companion's next Play copies the new version over.
 

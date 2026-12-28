@@ -26,24 +26,24 @@ private struct StartLayout: Equatable {
     var header = CGRect.zero, slot = CGRect.zero, scroll = CGRect.zero, gear = CGPoint.zero
 
     static func wide(_ window: CGSize) -> Bool { window.width > window.height * 1.15 }
-    static func emblem(_ window: CGSize) -> CGFloat { wide(window) ? (min(window.height * 0.36, 220)).rounded() : 128 }
+    static func emblem(_ window: CGSize) -> CGFloat { wide(window) ? (min(window.height * 0.36, 220 * tvScale)).rounded() : 128 }
 
     init() {}
 
     init(window: CGSize, safe: UIEdgeInsets, big: Bool, header logo: CGSize, games: CGFloat) {
         let w = window.width, h = window.height, wide = Self.wide(window), short = h < 500
         let side = max(20, safe.left, safe.right)  // the design's side margin, or the safe area's
-        let spacing: CGFloat = wide ? (short ? 48 : 104) : 40
+        let spacing: CGFloat = wide ? (short ? 48 : 104 * tvScale) : 40
         // The gear: 8 points below the safe area's top (or the screen's), at the side margin. The games keep
         // clear of it: below it in a column, beside its column (56 points) in a row.
         let gearTop = max(safe.top, 8) + 8
-        gear = CGPoint(x: w - side - 44, y: gearTop)
-        let top = wide ? max(safe.top, 8) : gearTop + 44 + 12, bottom = max(safe.bottom, 8)
-        let leading = side, trailing = wide ? side + 56 : side
+        gear = CGPoint(x: w - side - StartView.gearSide, y: gearTop)
+        let top = wide ? max(safe.top, 8) : gearTop + StartView.gearSide + 12, bottom = max(safe.bottom, 8)
+        let leading = side, trailing = wide ? side + StartView.gearSide + 12 : side
         var column: CGFloat
         if wide {
-            let room = w - 2 * side - 56 - spacing - logo.width  // the games' room beside the logo
-            column = big ? room : max(260, min(400, ((w - 2 * side) / 2).rounded(), room))
+            let room = w - 2 * side - (StartView.gearSide + 12) - spacing - logo.width  // the games' room beside the logo
+            column = big ? room : max(260, min(400 * tvScale, ((w - 2 * side) / 2).rounded(), room))
             column = min(column, room)
         } else {
             column = big ? w - 2 * side : min(380, w - 2 * side)
@@ -117,7 +117,7 @@ private struct Header: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let small = spFace(14, .footnote, 24, typeSize)
+        let small = spFace(14 * tvScale, .footnote, 24 * tvScale, typeSize)
         VStack(spacing: 20) {  // the design's 14 below the logo, and the line's own leading
             Emblem()
                 .frame(width: emblem, height: emblem)
@@ -134,7 +134,7 @@ private struct Header: View {
                 }
             Text("SLASHPLAYED")
                 .font(Font(small as CTFont))
-                .kerning(3.5 * small.pointSize / 14)
+                .kerning(3.5 * small.pointSize / (14 * tvScale))
                 .foregroundStyle(gold)
                 .fixedSize()
                 // The screen's heading, spelled out (as written, it'd be read letter by letter).
@@ -155,7 +155,9 @@ private struct Header: View {
                         .padding(.vertical, 4)
                         .contentShape(Rectangle())
                         .buttonStyle(.plain)
+                        #if !os(tvOS)
                         .hoverEffect()
+                        #endif
                 }
             }
         }
@@ -214,6 +216,12 @@ private struct StartView: View {
     @State private var dragging = false
     @State private var flash = 0  // the games' scroll indicators, once
     @State private var flashed = false
+    #if os(tvOS)
+    // Focus moves only to what's in line with a press, and the gear is in line with no game: up from the first
+    // game and right from any go to it, and left or down from it to the first, by hand.
+    private enum Spot: Hashable { case gear, game(String) }
+    @FocusState private var spot: Spot?
+    #endif
 
     var body: some View {
         GeometryReader { geo in
@@ -241,18 +249,29 @@ private struct StartView: View {
             }
         }
         .background(ground)
+        .backLeaves()
     }
 
     private func gameList(_ layout: StartLayout) -> some View {
         ScrollView {
-            VStack(spacing: 12) {
+            VStack(spacing: 12 * tvScale) {
                 ForEach(model.flavors, id: \.self) { flavor in
                     Button(model.title(flavor)) { model.pick(flavor) }
                         .buttonStyle(GameButtonStyle(height: 66))
+                        #if os(tvOS)
+                        .focused($spot, equals: .game(flavor))
+                        .onMoveCommand { way in
+                            if way == .right || (way == .up && flavor == model.flavors.first) { spot = .gear }
+                        }
+                        #endif
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { games = $0 }
         }
+        #if os(tvOS)
+        .scrollClipDisabled()  // the focused button is drawn larger than the column
+        .focusSection()
+        #endif
         .scrollPosition($position)
         .scrollBounceBehavior(.always)  // it gives under a drag even when every game fits, as lists do
         .contentMargins(.top, layout.rest.top, for: .scrollContent)
@@ -267,19 +286,28 @@ private struct StartView: View {
 
     // The gear: a gold-framed square, a fixed 44 points, so the symbol doesn't grow with the text size; a
     // long press shows it large instead (the Large Content Viewer).
+    fileprivate static let gearSide: CGFloat = 44 * tvScale
+
     private var gear: some View {
         Button { model.openSettings(nil) } label: {
             Image(systemName: "gearshape")
-                .font(.system(size: 20, weight: .regular))
+                .font(.system(size: 20 * tvScale, weight: .regular))
                 .imageScale(.large)  // UIButtonConfiguration's, which the gear was drawn with
                 .foregroundStyle(gold)
-                .frame(width: 44, height: 44)
+                .frame(width: Self.gearSide, height: Self.gearSide)
                 .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(gold, lineWidth: 1.5))
                 .contentShape(RoundedRectangle(cornerRadius: 4))
         }
         .buttonStyle(.plain)
+        #if os(tvOS)
+        .focused($spot, equals: .gear)
+        .onMoveCommand { way in
+            if way == .left || way == .down, let first = model.flavors.first { spot = .game(first) }
+        }
+        #else
         .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 4))
         .hoverEffect()
+        #endif
         .accessibilityLabel("Settings")
         .accessibilityShowsLargeContentViewer { Label("Settings", systemImage: "gearshape") }
     }

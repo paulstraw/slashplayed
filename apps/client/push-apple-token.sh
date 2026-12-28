@@ -24,6 +24,6 @@ trap 'rm -P -f "$dir/token.json"; rmdir "$dir"' EXIT
 "$SPISIDELOAD" export-token --apple-id "$1" --out "$dir/token.json" >/dev/null 2>&1 ||
   die "spisideload export-token failed (is there a stored login for that Apple ID?)"
 xcrun devicectl device copy to --device "$SP_DEVICE" --domain-type appDataContainer --domain-identifier "$SP_BUNDLE_ID" \
-  --source "$dir/token.json" --destination Library/spappletoken.json >/dev/null ||
+  --source "$dir/token.json" --destination "${SP_DATA_ROOT}Library/spappletoken.json" >/dev/null ||
   die "couldn't copy the token into $SP_BUNDLE_ID (is it installed? build.sh)"
 echo "pushed an Apple token to $SP_BUNDLE_ID; the launcher imports it at its next start"

@@ -16,7 +16,7 @@
 	<key>UIDeviceFamily</key><array>@FAMILY@</array>
 	<key>NSExtension</key>
 	<dict>
-		<key>NSExtensionPointIdentifier</key><string>com.apple.ar.viewer</string>
+		<key>NSExtensionPointIdentifier</key><string>@HELPER_POINT@</string>
 		<key>NSExtensionPrincipalClass</key><string>SPHelper</string>
 		<key>NSExtensionAttributes</key>
 		<dict>

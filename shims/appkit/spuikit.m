@@ -14,6 +14,7 @@
 #include <objc/message.h>
 #include <pthread.h>
 #include <sys/mman.h>
+#include "../sphome.h"
 
 // libspSystem's dladdr, which also names the frames of a client dyld didn't load (sp_set_client); the
 // plain one without it.
@@ -162,7 +163,7 @@ static void sp_log_account_ts(void) {
 // pairing and LocalDevVPN screens), and an import there deleted the file the launcher then looked for,
 // so the launch signed in with the saved sign-in instead.
 __attribute__((visibility("default"))) void sp_net_battle_import(void) {
-    const char *home = getenv("HOME");
+    const char *home = sp_home();
     if (!home) return;
     NSString *path = [NSString stringWithFormat:@"%s/Library/spnetbattle.plist", home];
     NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:path];

@@ -73,12 +73,12 @@ the owner asks for it.
   (device, App IDs, capabilities, certificate, profiles), `keystore.rs` (the signing key, in the OS's
   credential store), `sign.rs` with `zsign/` (spzsign, its own crate: zsign and OpenSSL compiled in), `ddi.rs` (the pinned
   mirror DDI). `vendor/isideload/` is isideload with its LGPL signer made optional (`VENDORED.md`).
-  `package.sh` packs a release build with its notices. Vision Pro stays Mac-only.
+  `package.sh` packs a release build with its notices. Vision Pro and Apple TV stay Mac-only.
 - `shims/`: hand-written shims (`appkit/`, `audio/`, `coregraphics/`, `ident/`, `security/`, `system/`)
-  and `generated/` (`gen_stubs.py`'s output, committed, one set for both platforms; it `#include`s the
+  and `generated/` (`gen_stubs.py`'s output, committed, one set for every platform; it `#include`s the
   hand-written files). `exports_manifest.py` writes `exports.json`, the bind check's manifest.
 - `addon/`: the in-game addons, `SPHover` (look highlights, headset only), `SPKeyboard` (the focused
-  text box, for the on-screen keyboard; iPad and iPhone only), and `SPMovie` (a tap opens a cinematic's
+  text box, for the on-screen keyboard; every device but the headset), and `SPMovie` (a tap opens a cinematic's
   skip dialog, every device); `addon/test/test.sh` tests them (needs lua and cc; CI runs it on Linux with
   Lua 5.1, the game's).
 - `scripts/`: `build-idevice.sh` (idevice from source at a pinned commit, Rust pinned: `macos` for the
@@ -103,10 +103,10 @@ the owner asks for it.
 
 ```sh
 scripts/build-idevice.sh macos             # once (and after re-pinning): the companion links it
-scripts/build-idevice.sh ios; scripts/build-idevice.sh xros   # the JIT helper links these
+scripts/build-idevice.sh ios; scripts/build-idevice.sh xros; scripts/build-idevice.sh tvos   # the JIT helper links these
 scripts/build-spapple.sh                   # once (and after changing apps/client/spapple): the launcher links it
 scripts/fetch-font.sh                      # once: the start screen's font and its license, into work/fonts/
-shims/build.sh <xros|ios>                  # build/<platform>/*.dylib + exports.json
+shims/build.sh <xros|ios|tvos>             # build/<platform>/*.dylib + exports.json
 apps/companion/build.sh                    # build/companion/Slashplayed Companion.app (needs xcodegen)
 apps/companion/test.sh                     # companion unit tests; extra args go to xcodebuild
 SP_PLATFORM=ios SP_NO_INSTALL=1 apps/client/build.sh   # the script build of the device app, no install
@@ -152,6 +152,11 @@ pairing Slashplayed on the headset never needs it cleared.
 
 Changing a device app's bundle ID gives it a new, empty data container, so every game file is copied
 again (over an hour for Retail on the headset). Don't change it casually.
+
+An Apple TV (`SP_PLATFORM=tvos`, `SP_DEVICE_TVOS`; only the 2026 4K, `AppleTV18,1`) needs a paid team, pairs over the
+network, and keeps the app's files in `Library/Caches/Slashplayed/` (`shims/sphome.h`, `SP_DATA_ROOT`,
+`Device.dataRoot`: change all three). Its input is `shims/appkit/spremote.m`, what differs in the screens
+`apps/client/sptvstyle.swift`, its pairing `ManualPairing.swift`, and its icon `art/tvos-icons.swift`'s output.
 
 ## Rules
 
@@ -232,9 +237,9 @@ again (over an hour for Retail on the headset). Don't change it casually.
 
 1. Let Battle.net update the game on the Mac. The companion's bind check (or
    `scripts/recon/check-patch.sh`) says whether the new client still binds against the shims.
-2. If it doesn't: `scripts/recon/regen.sh xros`, then `scripts/recon/regen.sh ios` (the second run
-   must show no diff; if it does, the platforms need separate generated sets). Needs Python 3 with
-   PyYAML. Scratch goes to `work/regen/`.
+2. If it doesn't: `scripts/recon/regen.sh xros`, then `scripts/recon/regen.sh ios` and `tvos` (the
+   later runs must show no diff; if one does, the platforms need separate generated sets). Needs Python 3
+   with PyYAML. Scratch goes to `work/regen/`.
 3. Review the `shims/generated/` diff. Generated stubs only log: an import the client really uses needs
    a hand-written implementation (`gen_stubs.py` `EXTRA_CODE` / `EXTRA_INCLUDES`).
 4. If the patch changed a game's version, set its `toc` in `flavors.plist` and in the addons' TOCs
@@ -248,7 +253,7 @@ again (over an hour for Retail on the headset). Don't change it casually.
 ## Releasing
 
 - **CI** (`.github/workflows/ci.yml`, PRs and `main`): `scripts/check-tree.sh` (the scrub and
-  no-hardcoding greps; run it before committing), shims for both platforms, the unsigned companion,
+  no-hardcoding greps; run it before committing), shims for every platform, the unsigned companion,
   its tests, with idevice built from source first (rustup-init pinned by version and checksum). Runner `xcode-27` (GitHub's hosted image, Xcode 27.1 selected; listed in
   `.github/actionlint.yaml` so `actionlint` accepts it). And the addon's test, `addon/test/test.sh`,
   on Linux with Lua 5.1. Keep `actionlint` clean. CodeQL runs from `.github/workflows/codeql.yml`

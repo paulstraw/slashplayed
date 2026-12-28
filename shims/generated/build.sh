@@ -9,23 +9,27 @@ cd "$(dirname "$0")"
 case $PLATFORM in
   xros) CC="xcrun --sdk xros clang -target arm64-apple-xros1.0" ;;
   ios) CC="xcrun --sdk iphoneos clang -target arm64-apple-ios26.0" ;;
+  tvos) CC="xcrun --sdk appletvos clang -target arm64-apple-tvos27.0" ;;
   *) echo "$0: unknown platform '$PLATFORM'" >&2; exit 1 ;;
 esac
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspAppKit.m -o "$OUT/libspAppKit.dylib" -install_name @rpath/libspAppKit.dylib -framework Foundation -Wl,-reexported_symbols_list,libspAppKit.reexports -framework UIKit -framework UIKit
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspApplicationServices.m -o "$OUT/libspApplicationServices.dylib" -install_name @rpath/libspApplicationServices.dylib -framework Foundation 
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspAudioToolbox.m -o "$OUT/libspAudioToolbox.dylib" -install_name @rpath/libspAudioToolbox.dylib -framework Foundation -Wl,-reexport_framework,AudioToolbox
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspAudioUnit.m -o "$OUT/libspAudioUnit.dylib" -install_name @rpath/libspAudioUnit.dylib -framework Foundation 
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspCarbon.m -o "$OUT/libspCarbon.dylib" -install_name @rpath/libspCarbon.dylib -framework Foundation 
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspCocoa.m -o "$OUT/libspCocoa.dylib" -install_name @rpath/libspCocoa.dylib -framework Foundation 
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspCoreAudio.m -o "$OUT/libspCoreAudio.dylib" -install_name @rpath/libspCoreAudio.dylib -framework Foundation -Wl,-reexport_framework,CoreAudio
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspCoreFoundation.m -o "$OUT/libspCoreFoundation.dylib" -install_name @rpath/libspCoreFoundation.dylib -framework Foundation -Wl,-reexport_framework,CoreFoundation
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspCoreGraphics.m -o "$OUT/libspCoreGraphics.dylib" -install_name @rpath/libspCoreGraphics.dylib -framework Foundation -Wl,-reexport_framework,CoreGraphics
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspCoreServices.m -o "$OUT/libspCoreServices.dylib" -install_name @rpath/libspCoreServices.dylib -framework Foundation -Wl,-reexport_framework,CoreServices -Wl,-reexported_symbols_list,libspCoreServices.reexports
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspCoreVideo.m -o "$OUT/libspCoreVideo.dylib" -install_name @rpath/libspCoreVideo.dylib -framework Foundation -Wl,-reexport_framework,CoreVideo
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspDiskArbitration.m -o "$OUT/libspDiskArbitration.dylib" -install_name @rpath/libspDiskArbitration.dylib -framework Foundation 
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspForceFeedback.m -o "$OUT/libspForceFeedback.dylib" -install_name @rpath/libspForceFeedback.dylib -framework Foundation 
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspFoundation.m -o "$OUT/libspFoundation.dylib" -install_name @rpath/libspFoundation.dylib -framework Foundation -Wl,-reexport_framework,Foundation
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspIOKit.m -o "$OUT/libspIOKit.dylib" -install_name @rpath/libspIOKit.dylib -framework Foundation -Wl,-reexport_framework,IOKit
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspMetal.m -o "$OUT/libspMetal.dylib" -install_name @rpath/libspMetal.dylib -framework Foundation -Wl,-reexport_framework,Metal
-$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspSecurity.m -o "$OUT/libspSecurity.dylib" -install_name @rpath/libspSecurity.dylib -framework Foundation -Wl,-reexport_framework,Security
+# tvOS's SDK leaves IOKit out: what to link against instead.
+set --
+[ $PLATFORM != tvos ] || set -- -F "$(../../scripts/tvos-iokit.sh)"
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspAppKit.m -o "$OUT/libspAppKit.dylib" -install_name @rpath/libspAppKit.dylib -framework Foundation -Wl,-reexported_symbols_list,libspAppKit.reexports -framework UIKit -framework UIKit
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspApplicationServices.m -o "$OUT/libspApplicationServices.dylib" -install_name @rpath/libspApplicationServices.dylib -framework Foundation 
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspAudioToolbox.m -o "$OUT/libspAudioToolbox.dylib" -install_name @rpath/libspAudioToolbox.dylib -framework Foundation -Wl,-reexport_framework,AudioToolbox
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspAudioUnit.m -o "$OUT/libspAudioUnit.dylib" -install_name @rpath/libspAudioUnit.dylib -framework Foundation 
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspCarbon.m -o "$OUT/libspCarbon.dylib" -install_name @rpath/libspCarbon.dylib -framework Foundation 
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspCocoa.m -o "$OUT/libspCocoa.dylib" -install_name @rpath/libspCocoa.dylib -framework Foundation 
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspCoreAudio.m -o "$OUT/libspCoreAudio.dylib" -install_name @rpath/libspCoreAudio.dylib -framework Foundation -Wl,-reexport_framework,CoreAudio
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspCoreFoundation.m -o "$OUT/libspCoreFoundation.dylib" -install_name @rpath/libspCoreFoundation.dylib -framework Foundation -Wl,-reexport_framework,CoreFoundation
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspCoreGraphics.m -o "$OUT/libspCoreGraphics.dylib" -install_name @rpath/libspCoreGraphics.dylib -framework Foundation -Wl,-reexport_framework,CoreGraphics
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspCoreServices.m -o "$OUT/libspCoreServices.dylib" -install_name @rpath/libspCoreServices.dylib -framework Foundation -Wl,-reexport_framework,CoreServices -Wl,-reexported_symbols_list,libspCoreServices.reexports
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspCoreVideo.m -o "$OUT/libspCoreVideo.dylib" -install_name @rpath/libspCoreVideo.dylib -framework Foundation -Wl,-reexport_framework,CoreVideo
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspDiskArbitration.m -o "$OUT/libspDiskArbitration.dylib" -install_name @rpath/libspDiskArbitration.dylib -framework Foundation 
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspForceFeedback.m -o "$OUT/libspForceFeedback.dylib" -install_name @rpath/libspForceFeedback.dylib -framework Foundation 
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspFoundation.m -o "$OUT/libspFoundation.dylib" -install_name @rpath/libspFoundation.dylib -framework Foundation -Wl,-reexport_framework,Foundation
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspIOKit.m -o "$OUT/libspIOKit.dylib" -install_name @rpath/libspIOKit.dylib -framework Foundation -Wl,-reexport_framework,IOKit
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspMetal.m -o "$OUT/libspMetal.dylib" -install_name @rpath/libspMetal.dylib -framework Foundation -Wl,-reexport_framework,Metal
+$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class libspSecurity.m -o "$OUT/libspSecurity.dylib" -install_name @rpath/libspSecurity.dylib -framework Foundation -Wl,-reexport_framework,Security
 "../system/build.sh" "$PLATFORM" "$OUT"

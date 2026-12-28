@@ -31,7 +31,7 @@ body:
     id: platform
     attributes:
       label: Platform
-      description: The shims the check ran against (`xros` for Vision Pro, `ios` for the iPad and iPhone).
+      description: The shims the check ran against (`xros` for Vision Pro, `ios` for the iPad and iPhone, `tvos` for Apple TV).
       placeholder: xros
     validations:
       required: true

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import idevice
 
 /// The device's RemotePairing record: what the client's JIT helper on an iPad or iPhone needs to open the
@@ -8,7 +8,8 @@ import idevice
 /// lockdown's remotepairingdeviced service: usbmuxd hands over this Mac's lockdown pair record for the
 /// device (held in memory by idevice, never read here or logged), and pairing over USB needs no prompt.
 /// The headset pairs itself (Settings > General > Remote Devices, apps/client/sppair.m), so it only gets
-/// its record cleared here (clear, for Pair Again).
+/// its record cleared here (clear, for Pair Again). An Apple TV has no USB and can't pair itself, so its
+/// record is made here over the network, with the code it shows (makeOverNetwork, ManualPairing).
 ///
 /// The record is a credential that can do anything this Mac's pairing can, until the device forgets it
 /// (Settings > Developer > Clear Trusted Computers, which unpairs the Mac too). So it's never read,
@@ -24,8 +25,8 @@ enum Pairing {
     /// The name the device lists the pairing under.
     static let hostName = "Slashplayed"
 
-    /// Makes a record for `udid` (on USB) and copies it into the app's data container on `device`.
-    /// Returns its size.
+    /// Makes a record for `device` (over USB, or for an Apple TV over the network, with the code it shows) and
+    /// copies it into the app's data container there. Returns its size.
     static func send(to device: Device) async throws -> Int {
         let dir = FileManager.default.temporaryDirectory.appending(path: "sppairing-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
@@ -33,7 +34,8 @@ enum Pairing {
         defer { try? FileManager.default.removeItem(at: dir) }
         let file = dir.appending(path: "sppairing.plist")
         let udid = device.udid
-        let record = try await Task.detached { try make(udid: udid) }.value
+        let record = device.kind == .appleTV ? try await makeOverNetwork(device)
+            : try await Task.detached { try make(udid: udid) }.value
         defer { overwrite(file) }
         guard FileManager.default.createFile(atPath: file.path, contents: record, attributes: [.posixPermissions: 0o600]) else {
             throw Failure("Couldn't write the pairing record to \(dir.path).")
@@ -85,6 +87,43 @@ enum Pairing {
         defer { idevice_data_free(bytes, length) }
         guard let bytes, length > 0 else { throw Failure("idevice returned an empty pairing record.") }
         return Data(bytes: bytes, count: Int(length))
+    }
+
+    /// Pairs with an Apple TV through the service its Remote App and Devices page offers (ManualPairing), asking
+    /// for the six-digit code it then shows (PairingCode), and returns the new record's bytes. Waits for the page,
+    /// for as long as the action runs. The device that answered has to be the one asked for, by UDID.
+    static func makeOverNetwork(_ device: Device) async throws -> Data {
+        let address = try await ManualPairing.address(of: ManualPairing.find(deviceName: device.name))
+        let name = device.name, udid = device.udid
+        return try await Task.detached {
+            var record: OpaquePointer?
+            try check("new pairing record", rp_pairing_file_generate(hostName, &record))
+            defer { rp_pairing_file_free(record) }
+            let code = PairingCode(device: name)
+            var peer: UnsafeMutablePointer<RpPairingPeerDeviceC>?
+            let error = withExtendedLifetime(code) {
+                address.withUnsafeBytes { raw in
+                    rppairing_pair_network(raw.baseAddress?.assumingMemoryBound(to: sockaddr.self), socklen_t(raw.count),
+                                           hostName, record, PairingCode.ask, Unmanaged.passUnretained(code).toOpaque(), &peer)
+                }
+            }
+            defer { if let peer { rppairing_peer_device_free(peer) } }
+            // Canceled in the code's alert: idevice has no way to give up, so it was sent a wrong code.
+            if code.canceled {
+                if let error { idevice_error_free(error) }
+                throw CancellationError()
+            }
+            try check("pairing", error)
+            if let id = peer?.pointee.udid.map({ String(cString: $0) }), !id.isEmpty, id.caseInsensitiveCompare(udid) != .orderedSame {
+                throw Failure("Another device answered, not \(name). Open \(ManualPairing.page) on \(name) only, and try again.")
+            }
+            var bytes: UnsafeMutablePointer<UInt8>?
+            var length: UInt = 0
+            try check("pairing record", rp_pairing_file_to_bytes(record, &bytes, &length))
+            defer { idevice_data_free(bytes, length) }
+            guard let bytes, length > 0 else { throw Failure("idevice returned an empty pairing record.") }
+            return Data(bytes: bytes, count: Int(length))
+        }.value
     }
 
     /// The device's free space, as lockdown has it now (com.apple.disk_usage's AmountDataAvailable), for an
@@ -152,6 +191,47 @@ enum Pairing {
     }
 }
 
+/// What idevice asks for the code an Apple TV shows: an alert in this app, from idevice's thread, which waits
+/// for the answer. The code is used once and never logged.
+private final class PairingCode {
+    let device: String
+    private(set) var canceled = false
+    private var buffer: UnsafeMutablePointer<CChar>?
+
+    init(device: String) { self.device = device }
+    deinit { free(buffer) }
+
+    static let ask: @convention(c) (UnsafeMutableRawPointer?) -> UnsafePointer<CChar>? = { context in
+        guard let context else { return nil }
+        let me = Unmanaged<PairingCode>.fromOpaque(context).takeUnretainedValue()
+        let code = DispatchQueue.main.sync { MainActor.assumeIsolated { me.prompt() } }
+        me.canceled = code == nil
+        free(me.buffer)
+        me.buffer = code.flatMap { strdup($0) }
+        return UnsafePointer(me.buffer)
+    }
+
+    @MainActor private func prompt() -> String? {
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
+        field.placeholderString = "Six-digit code"
+        field.setAccessibilityLabel("Six-digit code")
+        var problem = ""
+        while true {
+            let alert = NSAlert()
+            alert.messageText = "Type the code \(device) shows"
+            alert.informativeText = problem + "It pairs Slashplayed with the Apple TV, so it can prepare the game there with no Mac."
+            alert.accessoryView = field
+            alert.addButton(withTitle: "Pair")
+            alert.addButton(withTitle: "Cancel")
+            alert.window.initialFirstResponder = field
+            NSApp.activate()
+            guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+            if let code = ManualPairing.code(field.stringValue) { return code }
+            problem = "The code is six digits. "
+        }
+    }
+}
+
 extension Device {
     /// The space free on the device, by the measure its Settings app shows (FreeSpace.now): an iPad or iPhone
     /// usbmuxd lists says now, through lockdown (Pairing.freeSpace), so it's known before Slashplayed first
@@ -164,7 +244,7 @@ extension Device {
     /// (Device.AppMissing; lockdown's figure is still given), for the main window's idle heading.
     func freeSpaceAndApp() async -> (free: FreeSpace?, appMissing: Bool) {
         var lockdown: Int64?
-        if kind != .headset {
+        if kind.hasUSB {
             let udid = udid
             lockdown = await Task.detached(operation: { Pairing.freeSpace(udid: udid) }).value
         }

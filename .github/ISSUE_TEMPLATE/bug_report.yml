@@ -45,6 +45,7 @@ body:
         - Apple Vision Pro (visionOS)
         - iPad (iPadOS)
         - iPhone (iOS)
+        - Apple TV (tvOS)
     validations:
       required: true
   - type: input
@@ -57,7 +58,7 @@ body:
   - type: input
     id: os-versions
     attributes:
-      label: macOS and visionOS, iPadOS, or iOS versions
+      label: macOS and visionOS, iPadOS, iOS, or tvOS versions
       description: Apple menu › About This Mac on the Mac; Settings › General › About on the device.
       placeholder: macOS 26.1, visionOS 27.0
     validations:

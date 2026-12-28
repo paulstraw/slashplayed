@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Which iPhones and iPads can run Slashplayed, by ProductType: the one list both companions read (the Mac's
+  Which iPhones, iPads, and Apple TVs can run Slashplayed, by ProductType: the one list both companions read (the Mac's
   Device.swift, a resource of the app and its tests; apps/companion-rs's device rules, compiled in). An
   unknown model, or one that doesn't parse, is allowed. Every Vision Pro can run it.
 
@@ -63,6 +63,16 @@
 			<string>iPad13,16</string>
 			<string>iPad13,17</string>
 		</array>
+	</dict>
+	<key>appleTV</key>
+	<dict>
+		<!-- AppleTV18,1: the 2026 Apple TV 4K, the only one tried. The 2022 one (AppleTV14,1, A15) has 4 GB. -->
+		<key>from</key>
+		<integer>18</integer>
+		<key>except</key>
+		<array/>
+		<key>also</key>
+		<array/>
 	</dict>
 	<key>sixGB</key>
 	<array>

@@ -48,7 +48,7 @@ echo mac > "$OUT/spsource-$F"
 
 copy() {
   xcrun devicectl device copy to --device "$SP_DEVICE" --domain-type appDataContainer \
-    --domain-identifier "$SP_BUNDLE_ID" --source "$1" --destination "$2" >/dev/null
+    --domain-identifier "$SP_BUNDLE_ID" --source "$1" --destination "$SP_DATA_ROOT$2" >/dev/null
 }
 copy "$OUT/empty" "Library/spgames/spbuild-$F"
 for f in "wow-$F" "spbuildinfo-$F" "spsource-$F" "spbuild-$F"; do copy "$OUT/$f" "Library/spgames/$f"; done

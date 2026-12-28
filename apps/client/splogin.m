@@ -23,6 +23,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#import "../../shims/sphome.h"  // sp_home_directory
 
 void sp_launch_say(NSString *s);  // launcher.m
 void (^sp_launch_uikit(void))(double);  // launcher.m
@@ -34,7 +35,7 @@ static void say(NSString *s) { sp_launch_say([@"login: " stringByAppendingString
 static double now(void) { return CFAbsoluteTimeGetCurrent(); }
 
 static NSString *login_path(NSString *flavor) {
-    return [NSHomeDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"Documents/_%@_/login.txt", flavor]];
+    return [sp_home_directory() stringByAppendingPathComponent:[NSString stringWithFormat:@"Documents/_%@_/login.txt", flavor]];
 }
 
 // Zeroed before it's unlinked, as the Android launcher does: best effort, since flash storage may keep

@@ -1,4 +1,4 @@
--- SPKeyboard: tells the iPhone and iPad shim which of the game's text boxes has the keyboard's focus,
+-- SPKeyboard: tells the iPhone, iPad, and Apple TV shim which of the game's text boxes has the keyboard's focus,
 -- and where it is, so the on-screen keyboard comes up when a box gains focus (on an iPhone, zoomed onto
 -- it) and goes away when it loses it. The game gives the shim no sign of a box's focus (its view answers
 -- the Mac text-input protocol the same however its boxes are used), and an addon has no channel out of
@@ -9,7 +9,7 @@
 -- the new count is what tells the shim to bring back a keyboard closed with Done.
 --
 -- Only in game: addons don't run on the login and character screens, where the edit menu's Keyboard
--- brings the keyboard up instead (shims/appkit/spkeyboard.m). Nothing about the box's text goes out:
+-- (on an Apple TV, a button) brings the keyboard up instead (shims/appkit/spkeyboard.m). Nothing about the box's text goes out:
 -- only where the box is, which doesn't change as it's typed in.
 
 local N_BLOCKS = 320

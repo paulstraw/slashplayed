@@ -282,7 +282,7 @@ private struct DeviceGamesSection: View {
                         .font(.caption).foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if device.kind != .headset, chosen.contains(.retail),
+                if device.kind.hasUSB, chosen.contains(.retail),
                    let note = Flavor.retailNote(noun: device.noun, free: pipeline.freeSpaces[device.udid]) {
                     Text(note)
                         .font(.caption).foregroundStyle(.orange)
@@ -297,8 +297,8 @@ private struct DeviceGamesSection: View {
         if let free = pipeline.freeSpaces[device.udid] {
             return "\(free.text) on the \(device.noun)."
         }
-        return device.kind == .headset
-            ? "The headset's free space shows once Slashplayed has started on it."
+        return !device.kind.hasUSB
+            ? "The \(device.noun)'s free space shows once Slashplayed has started on it."
             : "The \(device.noun)'s free space shows when it's connected with USB, or once Slashplayed has started on it."
     }
 }

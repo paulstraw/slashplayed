@@ -13,6 +13,7 @@
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
 #include "spident.h"
+#include "../sphome.h"
 
 static int sp_fn_tracing(void) {
     static int t = -1;
@@ -215,7 +216,7 @@ static NSString *sp_mac_user_name(void) {
     static NSString *name;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        const char *home = getenv("HOME");
+        const char *home = sp_home();
         NSData *d = home ? [NSData dataWithContentsOfFile:[NSString stringWithFormat:@"%s/Library/spidentity", home]] : nil;
         if (d.length) name = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
         char line[80];
@@ -259,6 +260,20 @@ NSArray *sp_NSSearchPathForDirectoriesInDomains(NSSearchPathDirectory dir, NSSea
     if (!fn) fn = (NSArray *(*)(NSSearchPathDirectory, NSSearchPathDomainMask, BOOL))
                       sp_real_foundation("NSSearchPathForDirectoriesInDomains");
     NSArray *r = fn(dir, mask, expand);
+#if TARGET_OS_TV
+    // tvOS refuses writes to the container's own Documents/ and Library/ (../sphome.h): the client gets the
+    // same folder under the app's.
+    const char *home = getenv("HOME");
+    if (home && sp_fn_from_client((uintptr_t)__builtin_return_address(0))) {
+        NSMutableArray *moved = [NSMutableArray array];
+        for (NSString *path in r) {
+            NSString *own = @(home);
+            BOOL inside = [path hasPrefix:[own stringByAppendingString:@"/"]] && ![path hasPrefix:@(sp_home())];
+            [moved addObject:inside ? [@(sp_home()) stringByAppendingString:[path substringFromIndex:own.length]] : path];
+        }
+        r = moved;
+    }
+#endif
     char d[300];
     sp_ns_desc(r, NO, d, sizeof d);
     SP_FN_LOG(40, "fn: NSSearchPathForDirectoriesInDomains(%lu, %lu, %d) = %s from +0x%lx", (unsigned long)dir,

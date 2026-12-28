@@ -122,6 +122,14 @@ static void sp_loading_show_progress(int percent) {
     sp_loading_commit();
 }
 
+// The title's size, the style it scales with, and its largest: tvOS has no Large Title, and is read from a sofa.
+#if TARGET_OS_TV
+#define SP_LOADING_TITLE 76, UIFontTextStyleTitle1, 96
+#else
+#define SP_LOADING_TITLE 34, UIFontTextStyleLargeTitle, 56
+#endif
+#define SP_LOADING_FACE(...) sp_loading_face(__VA_ARGS__)
+
 // On the root view, above the client's CAMetalLayer (added later, as a sublayer) and the hover overlay
 // (zPosition 1000), under the cursor (2000). Once the root view exists: at once when UIKit started early
 // (iOS), else when the scene connects (spuikit.m; visionOS).
@@ -136,7 +144,7 @@ static void sp_loading_attach(void) {
     UILabel *title = [[UILabel alloc] init];
     title.text = sp_loading_title;
     title.textColor = SP_LOADING_GOLD;
-    title.font = sp_loading_face(34, UIFontTextStyleLargeTitle, 56);
+    title.font = SP_LOADING_FACE(SP_LOADING_TITLE);
     title.textAlignment = NSTextAlignmentCenter;
     title.numberOfLines = 0;
     sp_loading_status = [[UILabel alloc] init];

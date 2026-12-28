@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes exports.json: what every library the client links resolves to on the device.
 
-Usage: exports_manifest.py <xros|ios> <rewrite-map.txt> <built-dylib-dir> <out.json>
+Usage: exports_manifest.py <xros|ios|tvos> <rewrite-map.txt> <built-dylib-dir> <out.json>
 
 Run by shims/build.sh after the dylibs are built. The companion's bind check reads it (it ships one per
 platform): a client import binds iff its symbol is listed under the install name it's imported from.
@@ -27,7 +27,7 @@ import re
 import subprocess
 import sys
 
-SDKS = {"xros": "xros", "ios": "iphoneos"}
+SDKS = {"xros": "xros", "ios": "iphoneos", "tvos": "appletvos"}
 
 # tbd v5 symbol kinds -> the names the client imports them under (matches bucket.py's v4 reading).
 OBJC_KINDS = {
@@ -63,6 +63,10 @@ class Sdk:
         self.path = sh("xcrun", "--sdk", sdk_name, "--show-sdk-path").strip()
         self.version = sh("xcrun", "--sdk", sdk_name, "--show-sdk-version").strip()
         self.libs = {}
+        # tvOS's SDK leaves IOKit out: the stub the shims link against (scripts/tvos-iokit.sh).
+        self.extra = ""
+        if sdk_name == "appletvos":
+            self.extra = sh(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../scripts/tvos-iokit.sh")).strip()
 
     def _load(self, tbd):
         doc = json.loads(sh("xcrun", "llvm-readtapi", "--filetype=tbd-v5", tbd))
@@ -78,6 +82,9 @@ class Sdk:
             # /usr/lib/libSystem.B.dylib -> usr/lib/libSystem.B.tbd; X.framework/X -> X.framework/X.tbd
             stem = name[:-len(".dylib")] if name.endswith(".dylib") else name
             tbd = os.path.join(self.path, stem.lstrip("/") + ".tbd")
+            if not os.path.exists(tbd) and self.extra and ".framework/" in name:
+                fw = os.path.basename(name)
+                tbd = os.path.join(self.extra, f"{fw}.framework/{fw}.tbd")
             if not os.path.exists(tbd):
                 sys.exit(f"exports_manifest.py: no {tbd} for {name} (a library the map or a shim needs "
                          f"isn't in the {self.version} SDK, or it's inlined in a .tbd not read yet)")
@@ -100,7 +107,7 @@ def shim_lib(path):
 
 def main():
     if len(sys.argv) != 5 or sys.argv[1] not in SDKS:
-        sys.exit("usage: exports_manifest.py <xros|ios> <rewrite-map.txt> <built-dylib-dir> <out.json>")
+        sys.exit("usage: exports_manifest.py <xros|ios|tvos> <rewrite-map.txt> <built-dylib-dir> <out.json>")
     platform, map_path, built_dir, out_path = sys.argv[1:]
     sdk = Sdk(SDKS[platform])
 

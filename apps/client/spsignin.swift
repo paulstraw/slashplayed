@@ -66,16 +66,17 @@ struct SignInView: View {
                 .padding(.vertical, compact ? 12 : 24)
                 // Room for Cancel: beside the words when they're on the left, above them otherwise.
                 .padding(vertical == .compact ? .leading : .top, model.cancel == nil ? 0 : 56)
-                .frame(maxWidth: 700)
+                .frame(maxWidth: 700 * tvScale)
                 .frame(maxWidth: .infinity, minHeight: geo.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
         .background(ground.ignoresSafeArea())
-#if !os(visionOS)
+#if !os(visionOS) && !os(tvOS)
         .scrollDismissesKeyboard(.interactively)
 #endif
         .onAppear { focus = .email }
+        .backLeaves(model.cancel)
         // Cancel floats in the corner, not in a navigation bar: a bar's height is what the iPhone in landscape
         // can't spare above the keyboard.
         .overlay(alignment: .topLeading) {
@@ -96,7 +97,7 @@ struct SignInView: View {
 
     private var words: some View {
         VStack(spacing: 20) {
-            Text("Sign in").font(goodmountain(30, .title)).foregroundStyle(gold)
+            Text("Sign in").font(goodmountain(30 * tvScale, .title)).foregroundStyle(gold)
             Text("Slashplayed signs into the game with your Battle.net email and password. They stay in this \(model.noun)'s keychain. If your account has an authenticator, the game client will ask for a code.")
                 .foregroundStyle(gold.opacity(0.85))
         }
@@ -129,7 +130,7 @@ struct SignInView: View {
         .textFieldStyle(FrameFieldStyle(height: compact ? 40 : 44))
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
-        .frame(width: 320)
+        .frame(width: 320 * tvScale)
     }
 
     private func send() {

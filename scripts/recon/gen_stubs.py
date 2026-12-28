@@ -8,7 +8,7 @@ scripts/recon/regen.sh) and the SDK index. The binaries are the flavors' thinned
 commands are merged (they load the same libraries). For every library they load that visionOS lacks,
 or that is missing some imported symbols, writes <shim-dir>/libsp<Name>.m with a logging stub per
 missing symbol, plus:
-  <shim-dir>/build.sh         `build.sh <xros|ios> <out-dir>` builds every shim for that platform
+  <shim-dir>/build.sh         `build.sh <xros|ios|tvos> <out-dir>` builds every shim for that platform
   <shim-dir>/rewrite-map.txt  original install name -> visionOS install name, per load command
 The output is committed (shims/generated/), so nothing in it may depend on this machine: #includes
 of hand-written sources are relative to <shim-dir>, and the platform is build.sh's argument. Only
@@ -589,12 +589,14 @@ def main():
                  "set -e\nPLATFORM=$1\n[ -n \"$2\" ] || { echo \"usage: $0 <platform> <out-dir>\" >&2; exit 1; }\n"
                  "mkdir -p \"$2\"\nOUT=$(cd \"$2\" && pwd)\ncd \"$(dirname \"$0\")\"\n"
                  f"case $PLATFORM in\n{cases}"
-                 "  *) echo \"$0: unknown platform '$PLATFORM'\" >&2; exit 1 ;;\nesac\n")
+                 "  *) echo \"$0: unknown platform '$PLATFORM'\" >&2; exit 1 ;;\nesac\n"
+                 "# tvOS's SDK leaves IOKit out: what to link against instead.\n"
+                 "set --\n[ $PLATFORM != tvos ] || set -- -F \"$(../../scripts/tvos-iokit.sh)\"\n")
         for name, link in builds:
             if isinstance(link, str):  # HANDWRITTEN: its directory
                 fh.write(f'"{os.path.relpath(link, shim_dir)}/build.sh" "$PLATFORM" "$OUT"\n')
                 continue
-            fh.write(f'$CC -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class {name}.m -o "$OUT/{name}.dylib" '
+            fh.write(f'$CC "$@" -fobjc-arc -dynamiclib -O1 -Wno-objc-root-class {name}.m -o "$OUT/{name}.dylib" '
                      f"-install_name @rpath/{name}.dylib -framework Foundation {' '.join(link)}\n")
     os.chmod(os.path.join(shim_dir, "build.sh"), 0o755)
     print(f"{len(builds)} shims, {len(rewrite)} load commands mapped")

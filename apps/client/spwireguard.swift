@@ -23,7 +23,7 @@ private let reflectorPort = 51830, tunnelPort = 51831
 
 private func wgSay(_ s: String) { sp_launch_say(s) }
 
-private var keysPath: String { NSHomeDirectory() + "/Library/spwireguard.plist" }
+private var keysPath: String { sp_home_directory() + "/Library/spwireguard.plist" }
 
 // The two private keys, nil before the person asked for the config.
 private func readKeys() -> (reflector: Curve25519.KeyAgreement.PrivateKey, tunnel: Curve25519.KeyAgreement.PrivateKey)? {
@@ -143,6 +143,9 @@ func wgShare(from host: UIViewController) {
         wgSay("wireguard: couldn't write the config to share")
         return
     }
+    #if os(tvOS)  // no share sheet, so the VPN screen offers no WireGuard there
+    wgSay("wireguard: nothing to share with on tvOS")
+    #else
     let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
     sheet.completionWithItemsHandler = { activity, completed, _, _ in
         try? FileManager.default.removeItem(at: dir)
@@ -152,4 +155,5 @@ func wgShare(from host: UIViewController) {
     sheet.popoverPresentationController?.sourceView = host.view
     sheet.popoverPresentationController?.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.maxY - 80, width: 1, height: 1)
     host.present(sheet, animated: true)
+    #endif
 }

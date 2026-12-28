@@ -33,6 +33,7 @@
 #import <Network/Network.h>
 #import <UIKit/UIKit.h>
 #include <stdatomic.h>
+#import "../../shims/sphome.h"  // sp_home_directory
 #import "spbind.h"
 #import "spcdn.h"
 
@@ -62,7 +63,7 @@ static NSString *fetch(NSString *product, NSString *region, NSString *table, BOO
     NSString *base = NSProcessInfo.processInfo.environment[@"SP_PATCH_SERVICE"];
     NSString *tail = [NSString stringWithFormat:@"/%@/%@", product, table];
     if (base.length && [base rangeOfString:@"://"].location == NSNotFound) {
-        NSString *path = [[NSHomeDirectory() stringByAppendingPathComponent:base] stringByAppendingString:tail];
+        NSString *path = [[sp_home_directory() stringByAppendingPathComponent:base] stringByAppendingString:tail];
         NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
         if (text || !optionalFile) {
             if (!text) *problem = [NSString stringWithFormat:@"no test file %@%@", base, tail];
@@ -243,7 +244,7 @@ static NSString *new_slice(NSString *flavor, NSString *product, NSString *region
                            double megabytes, SPPatchController *screen, NSString *heading, NSString *note, void (^pump)(double),
                            NSArray<NSString *> **shipped, NSString **why) {
     *shipped = nil;
-    NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/spslice"];
+    NSString *dir = [sp_home_directory() stringByAppendingPathComponent:@"Library/spslice"];
     NSString *slice = [dir stringByAppendingPathComponent:[flavor stringByAppendingString:@".arm64"]];
     NSString *stamp = [dir stringByAppendingPathComponent:[@"spbuild-" stringByAppendingString:flavor]];
     NSDictionary *kept = sp_table_row([NSString stringWithContentsOfFile:stamp encoding:NSUTF8StringEncoding error:nil], @"Product", product);
@@ -369,7 +370,7 @@ static verdict check_new_build(NSString *flavor, NSString *image, NSString *prod
 // Tags). The new client's path, or nil and *why.
 static NSString *update(NSString *flavor, NSString *product, NSString *region, NSString *tags, NSDictionary<NSString *, NSString *> *row,
                         NSString *source, void (^pump)(double), NSString **why) {
-    NSString *home = NSHomeDirectory(), *name = [@"wow-" stringByAppendingString:flavor];
+    NSString *home = sp_home_directory(), *name = [@"wow-" stringByAppendingString:flavor];
     NSString *kept = [home stringByAppendingPathComponent:@"Library/spslice"];
     NSString *slice = [kept stringByAppendingPathComponent:[flavor stringByAppendingString:@".arm64"]];
     NSString *sliceStamp = [kept stringByAppendingPathComponent:[@"spbuild-" stringByAppendingString:flavor]];

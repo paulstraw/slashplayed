@@ -957,11 +957,11 @@ NSString *sp_flavor_info(NSString *product) {
     return [NSString stringWithFormat:@"Product Flavor!STRING:0\n%@\n", product];
 }
 
-BOOL sp_addons_place(NSString *addons, NSString *game, BOOL hover, NSString **line) {
+BOOL sp_addons_place(NSString *addons, NSString *game, NSString *extra, NSString **line) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSMutableArray<NSString *> *written = [NSMutableArray array], *failed = [NSMutableArray array];
     NSUInteger same = 0;
-    for (NSString *name in hover ? @[@"SPMovie", @"SPHover"] : @[@"SPMovie", @"SPKeyboard"])
+    for (NSString *name in extra ? @[@"SPMovie", extra] : @[@"SPMovie"])
         for (NSString *ext in @[@"toc", @"lua"]) {
             NSString *file = [NSString stringWithFormat:@"%@/%@.%@", name, name, ext];
             NSData *bytes = [NSData dataWithContentsOfFile:[addons stringByAppendingPathComponent:file]];

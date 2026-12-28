@@ -7,7 +7,7 @@
 # leaves a core idle):
 #   apps/companion/bundle-resources.sh --build <staging dir>          the per-platform builds, no app
 #   apps/companion/bundle-resources.sh --install <staging dir> <app>  their output and the rest, into it
-# Contents/Resources/ gets, per device platform (xros, ios), <platform>/: the unsigned shim dylibs, their
+# Contents/Resources/ gets, per device platform (xros, ios, tvos), <platform>/: the unsigned shim dylibs, their
 # exports.json (the bind check's manifest) and rewrite-map.txt, the unsigned launcher (slashplayed) and
 # licenses/ (the device app's: idevice's with its crates' and the Rust standard library's, which the helper links, from
 # scripts/build-idevice.sh <platform>, and the start screen's face's, goodmountain.txt), the start screen's
@@ -17,7 +17,7 @@
 # apps/client/build-icons.sh; actool needs Xcode, so not at run time).
 # Acknowledgements/ (the About panel links it): every third-party license the companion ships. Sparkle's
 # the build put there (project.yml); this adds idevice's as the companion links it, and the device app's.
-# Once, for both platforms: client/Info.plist and client/entitlements.plist (the device app's templates),
+# Once, for every platform: client/Info.plist and client/entitlements.plist (the device app's templates),
 # client/flavors.plist (copied into the app as it is), client/helper/'s
 # two (the helper's), and client/tunnel/'s two (the loopback tunnel's), the addons (addons/SPHover, addons/SPMovie, addons/SPKeyboard: their .toc and .lua), the signing stub project (signing/SPProfiles.xcodeproj, generated
 # here, since the user's Mac has no xcodegen). (The identity
@@ -49,7 +49,7 @@ if [ "$MODE" != install ]; then
 # A re-run starts each platform's folder over, and the marker goes until the builds all succeed, so the
 # install phase never takes a failed or half-done build phase's output.
 rm -f "$STAGE/.built"
-for p in xros ios; do
+for p in xros ios tvos; do
   rm -rf "${STAGE:?}/$p" && mkdir -p "$STAGE/$p/licenses"
   cp "$ROOT/work/idevice/$p/licenses/idevice.txt" "$ROOT/work/idevice/$p/licenses/rust-std.html" "$STAGE/$p/licenses/"
   cp "$ROOT/work/spapple/$p/licenses/spapple.txt" "$STAGE/$p/licenses/"
@@ -77,7 +77,7 @@ shims() {
   cp "$ROOT/build/$1"/*.dylib "$ROOT/build/$1/exports.json" "$ROOT/shims/generated/rewrite-map.txt" "$STAGE/$1/"
   [ "$(ls "$STAGE/$1"/*.dylib | wc -l)" -gt 0 ] || { echo "no shim dylibs for $1 in build/$1" >&2; exit 1; }
 }
-for p in xros ios; do
+for p in xros ios tvos; do
   job "shims-$p" shims $p
   job "launcher-$p" env SP_PLATFORM=$p sh "$ROOT/apps/client/build-launcher.sh" "$STAGE/$p/slashplayed"
   job "helper-$p" env SP_PLATFORM=$p sh "$ROOT/apps/client/build-helper.sh" "$STAGE/$p/SPJitHelper"
@@ -98,7 +98,7 @@ fi
 [ -f "$STAGE/.built" ] || { echo "no finished build phase in $STAGE (run $0 --build $STAGE first)" >&2; exit 1; }
 RES=$APP/Contents/Resources
 mkdir -p "$RES"
-for p in xros ios; do
+for p in xros ios tvos; do
   rm -rf "${RES:?}/$p" && cp -R "$STAGE/$p" "$RES/$p"
 done
 
@@ -129,24 +129,28 @@ ACK=$RES/Acknowledgements
 cp "$ROOT/work/idevice/macos/licenses/idevice.txt" "$ROOT/work/idevice/macos/licenses/rust-std.html" "$ACK/"
 cp "$ROOT/work/idevice/ios/licenses/idevice.txt" "$ACK/idevice-ios.txt"
 cp "$ROOT/work/idevice/xros/licenses/idevice.txt" "$ACK/idevice-visionos.txt"
+cp "$ROOT/work/idevice/tvos/licenses/idevice.txt" "$ACK/idevice-tvos.txt"
 cp "$ROOT/work/spapple/ios/licenses/spapple.txt" "$ACK/spapple-ios.txt"
 cp "$ROOT/work/spapple/xros/licenses/spapple.txt" "$ACK/spapple-visionos.txt"
+cp "$ROOT/work/spapple/tvos/licenses/spapple.txt" "$ACK/spapple-tvos.txt"
 cp "$FONT/LICENSE.md" "$ACK/goodmountain.txt"
 cat > "$ACK/README.txt" <<'EOF'
 Slashplayed Companion is MIT-licensed (Copyright (c) 2026 Straw Dynamics) and includes these
 third-party components, each under its own license:
 
   Sparkle             the companion's own updates                     Sparkle.txt
-  idevice             pairing a device over USB, with the Rust        idevice.txt
+  idevice             pairing a device, with the Rust                 idevice.txt
                       crates it's built with and the Rust standard    rust-std.html
                       library
 
 The Slashplayed app it builds for your device also includes:
 
   idevice             the JIT helper, with its Rust crates and the    idevice-ios.txt,
-                      Rust standard library (rust-std.html)           idevice-visionos.txt
+                      Rust standard library (rust-std.html)           idevice-visionos.txt,
+                                                                      idevice-tvos.txt
   isideload           renewing the app's provisioning profiles, in    spapple-ios.txt,
-                      spapple, with its Rust crates                   spapple-visionos.txt
+                      spapple, with its Rust crates                   spapple-visionos.txt,
+                                                                      spapple-tvos.txt
   Goodmountain        the start screen's typeface, by Hermann S       goodmountain.txt
                       Designs (shipped unmodified)
 
@@ -191,13 +195,13 @@ while read -r kind name src; do
     license|font)
       [ "$kind" = license ] && LICENSES="$LICENSES$NL$name" || FONTS="$FONTS$NL$name"
       [ "$kind" = license ] && dir=licenses/ || dir=
-      for p in xros ios; do same "$RES/$p/$dir$name" "$ROOT/$(printf %s "$src" | sed "s/{platform}/$p/g")"; done ;;
+      for p in xros ios tvos; do same "$RES/$p/$dir$name" "$ROOT/$(printf %s "$src" | sed "s/{platform}/$p/g")"; done ;;
     acknowledgement) ACKS="$ACKS$NL$name"; same "$ACK/$name" "$ROOT/$src" ;;
     *) problem "bundled-notices.txt: unknown kind \"$kind\" (license, font, or acknowledgement)" ;;
   esac
 done < "$ROOT/apps/companion/bundled-notices.txt"
 [ -n "$LICENSES" ] && [ -n "$FONTS" ] || problem "bundled-notices.txt lists no license or no font"
-for p in xros ios; do
+for p in xros ios tvos; do
   names "$RES/$p/licenses" "$LICENSES"
   for f in $FONTS; do [ -f "$RES/$p/$f" ] || problem "no $p/$f"; done
 done

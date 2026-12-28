@@ -48,6 +48,10 @@
 #include <TargetConditionals.h>
 #include <time.h>
 #include <unistd.h>
+// The real mkdir, not the wrapper below (sphome.h says why).
+static void *real(const char *name);
+#define SP_HOME_MKDIR(path) ((int (*)(const char *, mode_t))real("mkdir"))(path, 0755)
+#include "../sphome.h"
 
 #define PAGE 0x4000
 
@@ -235,7 +239,7 @@ static void init_redirect(void) {
     if (env) strlcpy(to, env, sizeof to);
     else {
         const char *flavor = getenv("SP_SYSTEM_FLAVOR");
-        snprintf(to, sizeof to, "%s/Documents/%s", getenv("HOME"), flavor ? flavor : "_classic_era_");
+        snprintf(to, sizeof to, "%s/Documents/%s", sp_home(), flavor ? flavor : "_classic_era_");
     }
     ((int (*)(const char *, mode_t))real("mkdir"))(to, 0777);
     strlcpy(from, bundle, sizeof from);
@@ -303,7 +307,7 @@ static void agent_start(void *unused) {
         vlog("agent: listen failed: %s\n", strerror(errno));
         return;
     }
-    snprintf(agent_dat, sizeof agent_dat, "%s/tmp/Agent.dat", getenv("HOME"));
+    snprintf(agent_dat, sizeof agent_dat, "%s/tmp/Agent.dat", sp_home());
     FILE *(*fo)(const char *, const char *) = real("fopen");
     FILE *f = fo(agent_dat, "w");
     if (!f) {
@@ -1326,14 +1330,14 @@ static void *console_tee(void *pipe_fd) {
 // either, so this build's own logs are never deleted. The number deleted, or -1 when nothing was tried.
 static int console_clear_old(void) {
     char path[PATH_MAX];
-    snprintf(path, sizeof path, "%s/Library/spconsole-cleared", getenv("HOME"));
+    snprintf(path, sizeof path, "%s/Library/spconsole-cleared", sp_home());
     int mark = ((int (*)(const char *, int, ...))real("open"))(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
     if (mark < 0) return -1;
     close(mark);
     int (*unlink_fn)(const char *) = real("unlink");
     int n = 0;
     for (int i = 0; i <= 5; i++) {
-        snprintf(path, sizeof path, i ? "%s/Documents/spconsole.%d.log" : "%s/Documents/spconsole.log", getenv("HOME"), i);
+        snprintf(path, sizeof path, i ? "%s/Documents/spconsole.%d.log" : "%s/Documents/spconsole.log", sp_home(), i);
         if (unlink_fn(path) == 0) n++;
     }
     return n;
@@ -1344,11 +1348,11 @@ static void console_tee_start(void) {
     char from[PATH_MAX];
     int cleared = console_clear_old();
     for (int i = 4; i >= 0; i--) {
-        snprintf(from, sizeof from, i ? "%s/Documents/spconsole.%d.log" : "%s/Documents/spconsole.log", getenv("HOME"), i);
-        snprintf(path, sizeof path, "%s/Documents/spconsole.%d.log", getenv("HOME"), i + 1);
+        snprintf(from, sizeof from, i ? "%s/Documents/spconsole.%d.log" : "%s/Documents/spconsole.log", sp_home(), i);
+        snprintf(path, sizeof path, "%s/Documents/spconsole.%d.log", sp_home(), i + 1);
         ((int (*)(const char *, const char *))real("rename"))(from, path);
     }
-    snprintf(path, sizeof path, "%s/Documents/spconsole.log", getenv("HOME"));
+    snprintf(path, sizeof path, "%s/Documents/spconsole.log", sp_home());
     console_file = ((int (*)(const char *, int, ...))real("open"))(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     int fds[2];
     if (console_file < 0 || pipe(fds)) return;

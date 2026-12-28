@@ -20,6 +20,9 @@ each device you pick. **Help > Setup Assistant…** runs the checks again later.
 - **Vision Pro** pairs in Xcode > Open Developer Tool > Device Hub, with Settings > General > Remote
   Devices open on the headset.
 
+- **Apple TV** pairs in Device Hub too, with Settings > Remotes and Devices > Remote App and Devices
+  open on it ([Apple TV](#apple-tv)).
+
 ## Playing
 
 Open Slashplayed on the device and tap a game. The Mac can be asleep or away.
@@ -36,6 +39,33 @@ headset.
 The first start of each game takes a few minutes while it fetches its data from Blizzard (about 2.5
 minutes to character select for Classic Era on an iPhone over Wi-Fi). After that, it fetches what
 each zone needs while the game is on screen.
+
+## Apple TV
+
+**Experimental.** It needs the 2026 Apple TV 4K (tvOS 27), and only World of Warcraft Forever has been tried on
+it, for minutes at a time. What's different there:
+
+- **It needs a paid Apple Developer Program team.** The game starts through a loopback VPN, and an Apple TV has
+  only Slashplayed's own, which a free Apple Account can't sign.
+- **It pairs over the network.** Pair the Apple TV with Xcode first (Device Hub). Then, at the first Play, the
+  companion asks you to open **Settings > Remotes and Devices > Remote App and Devices** on the Apple TV, and
+  to type the code it shows on the Mac. **File > Pair Again** makes a new pairing.
+- **The Siri Remote is a mouse.** Slide on the clickpad to move the pointer, and click its center for the left
+  button. Play/Pause is the right button: hold it and slide to turn, and hold both to run. The ring's top and
+  bottom zoom and scroll, and Back is Escape. Slashplayed's Settings lists these too. A game
+  controller, or a Bluetooth keyboard and mouse, plays better; the game's controller support is on from its first
+  launch, and its own settings turn it off.
+- **Typing uses the tvOS keyboard.** It opens when you click a text box in the game world. On the login and
+  character screens (for an authenticator's code), click the box, then the **Keyboard** button in the top right
+  corner. Holding Play/Pause still, then letting go, opens it anywhere. **Send** types the text and presses
+  Return, and **Type Only** leaves out the Return.
+- **It gets hot.** In the game world Forever fell from 44 to 32 fps in its first four minutes at 1080p, as the
+  Apple TV heated up. Lower graphics settings may help.
+- **The picture is 1080p** unless you pick 2x under Settings > Display, which is 4K and much more work.
+- **tvOS can delete the game's files.** It lets an app keep files only where it may clear them, when the Apple
+  TV runs short of space and Slashplayed isn't open. The game then downloads again, and settings and addons
+  kept only on the Apple TV are lost.
+- **There's no Files app**, so addons come from the catalog or GitHub, in Slashplayed's Settings.
 
 ## Using WireGuard
 
@@ -69,8 +99,9 @@ From then on the screen says **Turn on WireGuard** when it's off. What to know:
 
 The first time, Slashplayed asks for your **Battle.net email and password**. It keeps them in the
 device's keychain (that device only, never synced) and signs the game in with them at every start.
-If your account has an authenticator, type its code on a hardware keyboard, or on an iPad or iPhone,
-the on-screen keyboard: tap the code's box, then the keyboard button in the top right corner. To sign
+If your account has an authenticator, type its code on a hardware keyboard, or on an iPad, iPhone, or Apple TV,
+the on-screen keyboard: tap the code's box, then the keyboard button in the top right corner (on an
+Apple TV, click them). To sign
 in with another
 account, tap **Forget My Sign-In** in Settings on Slashplayed's start screen (the gear).
 
@@ -196,7 +227,7 @@ update". If no update is out, the companion's **Report It…** opens a pre-fille
   VPN screen asks for it. Before that screen, Slashplayed may renew its signing over the internet, and in
   Airplane Mode that renewal fails. Turn Airplane Mode off again when Slashplayed says "Waiting for the
   Internet" (not with WireGuard, which turns itself off in Airplane Mode).
-- **The game's on-screen keyboard is on an iPad or iPhone only.** On a Vision Pro, chat and
+- **The game's on-screen keyboard is on an iPad, iPhone, or Apple TV only.** On a Vision Pro, chat and
   authenticator codes need a hardware keyboard.
   [Details](troubleshooting.md#the-on-screen-keyboard).
 - **A mouse on an iPhone needs AssistiveTouch** for its cursor, with Perform Touch Gestures off.

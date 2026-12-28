@@ -25,6 +25,7 @@
 #import <UIKit/UIKit.h>
 #include <dlfcn.h>
 #include <sys/sysctl.h>
+#import "../../shims/sphome.h"  // sp_home_directory
 
 void sp_launch_say(NSString *s);  // launcher.m
 void (^sp_launch_uikit(void))(double);  // launcher.m
@@ -63,6 +64,7 @@ NSString *sp_device_noun(void) {  // also splogin.m and launcher.m
     switch (UIDevice.currentDevice.userInterfaceIdiom) {
         case UIUserInterfaceIdiomPhone: return @"iPhone";
         case UIUserInterfaceIdiomPad: return @"iPad";
+        case UIUserInterfaceIdiomTV: return @"Apple TV";
         default: return @"Vision Pro";
     }
 }
@@ -194,7 +196,7 @@ static NSString *summary(NSDictionary *reply) { return reply[@"summary"] ?: @"no
 // for the person. `*pump` may be swapped for UIKit's (the headset's pairing screen).
 static NSString *session(void (^*pump)(double), NSData **pairing_out, NSDictionary **status_out) {
     NSString *noun = sp_device_noun();
-    NSString *library = [NSHomeDirectory() stringByAppendingPathComponent:@"Library"];
+    NSString *library = [sp_home_directory() stringByAppendingPathComponent:@"Library"];
     NSString *record = [library stringByAppendingPathComponent:@"sppairing.plist"];
     NSData *pairing = [NSData dataWithContentsOfFile:record];
     // Empty is none: the companion's Pair Again empties it (devicectl can't delete files).
@@ -221,6 +223,13 @@ static NSString *session(void (^*pump)(double), NSData **pairing_out, NSDictiona
             pairing = sp_pair_headset(record, *pump, &problem);
             if (!pairing) return problem;
 #else
+#if TARGET_OS_TV
+            // The pairing service is there only while Settings shows its page, and tvOS shows one app at a time,
+            // so the app can't pair itself as on the headset: the companion does, over the network.
+            return @"Slashplayed isn't paired with this Apple TV yet.\n\nOpen Slashplayed Companion on your Mac and "
+                   @"press Play: it asks for the code this Apple TV shows in Settings > Remotes and Devices > Remote "
+                   @"App and Devices.";
+#endif
             return [NSString stringWithFormat:@"Slashplayed isn't paired with this %@ yet.\n\nOpen Slashplayed Companion on "
                     @"your Mac and play once with this %@ connected by USB: it pairs it.", noun, noun];
 #endif
@@ -268,6 +277,10 @@ static NSString *session(void (^*pump)(double), NSData **pairing_out, NSDictiona
         [NSFileManager.defaultManager removeItemAtPath:record error:nil];
         pairing = nil;
 #if !TARGET_OS_VISION
+#if TARGET_OS_TV
+        return @"This Apple TV no longer accepts Slashplayed's pairing.\n\nOn your Mac, press Play in Slashplayed "
+               @"Companion: it pairs it again.";
+#endif
         // Set up from a Mac or from Windows or Linux: either companion sends a new record once this one's gone.
         return [NSString stringWithFormat:@"This %@ no longer accepts Slashplayed's pairing.\n\nConnect this %@ by USB "
                 @"to the computer that set it up: on a Mac, open Slashplayed Companion and play once; on Windows or "
@@ -363,7 +376,7 @@ NSString *sp_jit_attach(void (^pump)(double)) {
         say(@"a debugger is already attached; it services the prepare");
         return nil;
     }
-    NSString *library = [NSHomeDirectory() stringByAppendingPathComponent:@"Library"];
+    NSString *library = [sp_home_directory() stringByAppendingPathComponent:@"Library"];
     NSData *pairing = nil;
     NSDictionary *status = nil;
     NSString *problem = session(&pump, &pairing, &status);
@@ -431,7 +444,7 @@ void sp_relaunch(void) {
     double t = now();
     NSString *flavor = NSProcessInfo.processInfo.environment[@"SP_SYSTEM_FLAVOR"];
     if (flavor.length > 2) sp_login_clear(@[[flavor substringWithRange:NSMakeRange(1, flavor.length - 2)]]);
-    NSString *record = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/sppairing.plist"];
+    NSString *record = [sp_home_directory() stringByAppendingPathComponent:@"Library/sppairing.plist"];
     NSData *pairing = [NSData dataWithContentsOfFile:record];
     NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
     if (!pairing.length || !bundle) { say(@"relaunch: no pairing record; exiting"); return; }

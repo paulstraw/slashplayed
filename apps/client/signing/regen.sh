@@ -1,7 +1,8 @@
 #!/bin/sh
 # Makes Xcode register a device and (re)write a development profile, "iOS Team Provisioning Profile:
 # <bundle id>", for each app the build scripts install. The profiles cover iOS and visionOS and every
-# registered device; the build scripts find them by bundle id (sp_profile in scripts/platform.sh).
+# registered device (an Apple TV's are of their own, "tvOS Team Provisioning Profile: <bundle id>": run it with
+# SP_PLATFORM=tvos); the build scripts find them by bundle id (sp_profile in scripts/platform.sh).
 # Run with the device connected, unlocked and in Developer Mode:
 #   ./regen.sh <device UDID>
 # The team (SP_TEAM) and the client's bundle ID (SP_BUNDLE_ID) come from config/local.env

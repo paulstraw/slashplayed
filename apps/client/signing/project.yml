@@ -6,10 +6,11 @@ options:
   deploymentTarget:
     iOS: "26.0"
     visionOS: "26.0"
+    tvOS: "26.0"
 targets:
   SPProfiles:
     type: application
-    supportedDestinations: [iOS, visionOS]
+    supportedDestinations: [iOS, visionOS, tvOS]
     sources: [Stub]
     info:
       path: Generated/Info.plist

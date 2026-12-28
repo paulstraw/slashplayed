@@ -106,7 +106,7 @@ enum About {
     static func open(_ url: URL) { NSWorkspace.shared.open(url) }
     /// The panel's text view holds its delegate weakly.
     @MainActor private static let links = AboutLinks(open: About.open)
-    private static let blurb = "Runs the Mac World of Warcraft clients on iPad, iPhone, and Apple Vision Pro.\n"
+    private static let blurb = "Runs the Mac World of Warcraft clients on iPad, iPhone, Apple Vision Pro, and Apple TV.\n"
 
     @MainActor static func show() {
         let center = NSMutableParagraphStyle()

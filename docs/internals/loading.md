@@ -45,7 +45,10 @@ detach).
 A process can't service its own debugger stops, so the debugger is a second process: an app extension
 bundled in the app (`apps/client/helper`, `PlugIns/SPJitHelper.appex`). It's a classic extension that
 claims Apple's AR viewer extension point (`com.apple.ar.viewer`), with an activation rule nothing
-matches, because visionOS installs an extension only on one of Apple's points. The launcher starts it
+matches, because visionOS installs an extension only on one of Apple's points. tvOS has no AR viewer point (its
+installd refuses the app: `AppexBundleUnknownExtensionPointIdentifier`), so there the helper claims
+`com.apple.services`, Apple's plain point for an extension with no screen (`SP_HELPER_POINT` in
+`scripts/platform.sh`, `helperPoint` in `ClientAssembly.swift`). The launcher starts it
 by bundle ID with `NSExtension`'s private request calls, the ones LiveContainer uses; each request is a
 new helper process. On a free Personal Team the helper takes one more of the team's weekly App IDs, but
 not one of the three app slots a device has for free teams.
@@ -284,6 +287,14 @@ except the headset's record:
   tunnel and returns it in its reply, and the launcher writes it to `Library/sppairing.plist` (0600)
   and goes on with the launch. iOS refuses pair-setup with itself, hence the companion's USB pairing
   there.
+- **The Apple TV's RemotePairing record**, made by the companion over the network. tvOS advertises
+  `_remotepairing-manual-pairing._tcp` only while Settings > Remotes and Devices > Remote App and Devices is on
+  screen, and shows one app at a time, so the launcher can't pair as on the headset; and it has no USB port.
+  `ManualPairing.swift` finds the service (by the device's name, else the only one there), idevice's
+  `rppairing_pair_network` does pair-setup with the code the person types on the Mac, and `Pairing.swift` checks
+  the peer's UDID before the copy. On the 2026 one (tvOS 27.3)
+  the pairing, the tunnel, and the prepare under its TXM all work, and Forever starts, with about 6.1 GB of
+  memory to use. Still unmeasured: the tunnel over Ethernet.
 - **The developer disk image** (`Library/spddi/`), copied from the Mac's Xcode
   (`DeveloperDiskImage.swift`): the cryptex only, ~17 MB for iOS and ~13 MB for visionOS. It's copied
   again when Xcode has a newer one.

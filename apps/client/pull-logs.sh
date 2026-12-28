@@ -35,14 +35,14 @@ fetch() {  # fetch <domain args> <source> <dest>
 
 echo "app container:"
 {
-  list $OUT/docs.json Documents/ $APP --subdirectory Documents | /usr/bin/grep -E '^Documents/(spconsole[.0-9]*log|sprenew\.log)$' || true
-  list $OUT/library.json Library/ $APP --subdirectory Library | /usr/bin/grep -x 'Library/sprenew.txt' || true
-  list $OUT/logs.json Documents/$SP_FLAVOR_DIR/Logs/ $APP --subdirectory Documents/$SP_FLAVOR_DIR/Logs --recurse
-  list $OUT/errors.json Documents/$SP_FLAVOR_DIR/Errors/ $APP --subdirectory Documents/$SP_FLAVOR_DIR/Errors --recurse
+  list $OUT/docs.json Documents/ $APP --subdirectory ${SP_DATA_ROOT}Documents | /usr/bin/grep -E '^Documents/(spconsole[.0-9]*log|sprenew\.log)$' || true
+  list $OUT/library.json Library/ $APP --subdirectory ${SP_DATA_ROOT}Library | /usr/bin/grep -x 'Library/sprenew.txt' || true
+  list $OUT/logs.json Documents/$SP_FLAVOR_DIR/Logs/ $APP --subdirectory ${SP_DATA_ROOT}Documents/$SP_FLAVOR_DIR/Logs --recurse
+  list $OUT/errors.json Documents/$SP_FLAVOR_DIR/Errors/ $APP --subdirectory ${SP_DATA_ROOT}Documents/$SP_FLAVOR_DIR/Errors --recurse
 } | while read -r src; do
   [ "${src%/}" = "$src" ] || continue
   mkdir -p "$OUT/app/$(dirname "$src")"
-  fetch "$APP" "$src" "$OUT/app/$src"
+  fetch "$APP" "$SP_DATA_ROOT$src" "$OUT/app/$src"
 done
 
 echo "system reports:"

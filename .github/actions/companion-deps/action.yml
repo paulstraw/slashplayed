@@ -16,7 +16,7 @@ runs:
       run: |
         sudo xcode-select -s "$XCODE_APP"
         xcodebuild -version
-        xcodebuild -showsdks | grep -E 'xros|iphoneos'
+        xcodebuild -showsdks | grep -E 'xros|iphoneos|appletvos'
 
     - name: Install XcodeGen
       shell: bash
@@ -95,6 +95,11 @@ runs:
       shell: bash
       run: scripts/build-idevice.sh ios
 
+    - name: Build idevice (tvOS)
+      if: steps.idevice-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: scripts/build-idevice.sh tvos
+
     - name: Save idevice
       if: steps.idevice-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -111,6 +116,11 @@ runs:
       if: steps.spapple-cache.outputs.cache-hit != 'true'
       shell: bash
       run: scripts/build-spapple.sh ios
+
+    - name: Build spapple (tvOS)
+      if: steps.spapple-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: scripts/build-spapple.sh tvos
 
     - name: Save spapple
       if: steps.spapple-cache.outputs.cache-hit != 'true'

@@ -2,7 +2,7 @@
 
 Slashplayed runs the unmodified Mac World of Warcraft clients on iPads with M1 or later, the iPad (A16),
 and the A17 Pro iPad mini (iPadOS), the iPhone 13 Pro, the iPhone 14, and later (iOS), and Apple Vision
-Pro (visionOS); the 6 GB ones (the iPhone 13 Pro through 15 Plus and the iPad (A16)) run the Classic games,
+Pro (visionOS), and, experimentally, the 2026 Apple TV 4K (tvOS); the 6 GB ones (the iPhone 13 Pro through 15 Plus and the iPad (A16)) run the Classic games,
 not Retail or Forever (apps/client/devices.plist). It's a compatibility layer. The game's own arm64 code runs natively on the device, and a set of shim libraries
 stands in for the macOS frameworks it expects (AppKit, CoreGraphics, Carbon, CoreAudio, Security, and
 others), translating them to UIKit, RemoteIO, and friends. No game code is changed: the device loads
@@ -20,7 +20,7 @@ This page is the overview. [The internals](internals/README.md) have each part i
   Battle.net sign-in from it, but neither is needed.
 - **The Windows and Linux companion** (`apps/companion-rs`, Rust, experimental) does the same for an
   iPad or iPhone from a computer without Xcode: it signs in to Apple itself, signs the app, and installs
-  it over USB. Vision Pro stays Mac-only.
+  it over USB. Vision Pro and Apple TV stay Mac-only.
 - **The device app** (`apps/client`) holds no game. Its executable is a small launcher: it shows the
   start screen, signs in to Battle.net, keeps the app's signing renewed, updates and installs games, and
   loads the chosen game's client. Inside it are an on-device JIT helper (an app extension), the shims,

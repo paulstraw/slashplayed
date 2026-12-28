@@ -120,6 +120,9 @@ jobs:
       - name: Build idevice (iPadOS and iOS)
         run: scripts/build-idevice.sh ios
 
+      - name: Build idevice (tvOS)
+        run: scripts/build-idevice.sh tvos
+
       # The device app's start screen face, Goodmountain, and its license (apps/client/spstart.m): its
       # license forbids changing or re-hosting the file, so it's never committed, and scripts/fetch-font.sh
       # downloads them at a pinned commit and checks their SHA-256. The companion bundles the OTF; the Pages
@@ -134,6 +137,9 @@ jobs:
 
       - name: Build spapple (iPadOS and iOS)
         run: scripts/build-spapple.sh ios
+
+      - name: Build spapple (tvOS)
+        run: scripts/build-spapple.sh tvos
 
       # A throwaway keychain holding only the Developer ID identity, on the search list so codesign finds
       # it (release.sh picks the one "Developer ID Application" identity there). Its password is random

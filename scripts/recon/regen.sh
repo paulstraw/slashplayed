@@ -1,22 +1,22 @@
 #!/bin/bash
 # For maintainers, after a game patch: regenerate the committed shim sources (shims/generated/) from
-# the clients installed on this Mac. scripts/recon/regen.sh <xros|ios>
+# the clients installed on this Mac. scripts/recon/regen.sh <xros|ios|tvos>
 # Every installed flavor's client (scripts/flavor.sh: SP_INSTALL) is thinned and bucketed against the
 # platform's SDK (bucket.py; needs PyYAML), their imports are merged, and gen_stubs.py rewrites
 # shims/generated/ from the merged set. Then the shims are built (shims/build.sh) and every flavor's
 # imports are checked to bind (verify_binds.py, and check_exports.py against exports.json). Prints
 # what changed in shims/generated/ (git diff): review it like any other source change. Generated stubs only log; a new import the client really
 # uses needs a hand-written implementation (gen_stubs.py EXTRA_CODE / EXTRA_INCLUDES).
-# shims/generated/ is one set for both platforms: their SDKs bucket the clients' imports the same
-# way, so only the build target differs (build.sh's argument). Run this for both platforms; the
-# second run must show no diff. If it does, the platforms need separate generated sets.
+# shims/generated/ is one set for every platform: their SDKs bucket the clients' imports the same
+# way, so only the build target differs (build.sh's argument). Run this for each platform; the
+# later runs must show no diff. If it does, the platforms need separate generated sets.
 # Scratch (thinned clients, SDK index caches, imports.json) goes to work/regen/<platform>/, which is
 # gitignored: the clients are Blizzard's binaries and must never be committed.
 set -euo pipefail
 PLATFORM=${1:-}
 case $PLATFORM in
-  xros|ios) ;;
-  *) echo "usage: $0 <xros|ios>" >&2; exit 1 ;;
+  xros|ios|tvos) ;;
+  *) echo "usage: $0 <xros|ios|tvos>" >&2; exit 1 ;;
 esac
 export SP_PLATFORM=$PLATFORM
 cd "$(dirname "$0")/../.."

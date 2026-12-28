@@ -1,12 +1,21 @@
 # Which device platform the tools build for. Sourced by the build and run scripts.
-# SP_PLATFORM picks it: xros (Vision Pro, the default) or ios (M2-or-later iPad, iPhone 15 Pro or later).
+# SP_PLATFORM picks it: xros (Vision Pro, the default), ios (M2-or-later iPad, iPhone 15 Pro or later), or
+# tvos (the 2026 Apple TV 4K).
 # Sets:
-#   SP_SDK          xcrun SDK name (xros, iphoneos)
+#   SP_SDK          xcrun SDK name (xros, iphoneos, appletvos)
 #   SP_TARGET       clang target triple for app code
 #   SP_METAL_TARGET metal -target for our own shaders
 #   SP_VTOOL        vtool -set-build-version platform name
 #   SP_MINOS        deployment target (also MinimumOSVersion)
-#   SP_SUFFIX       appended to per-device work/ dirs (work/clienttest$SP_SUFFIX): empty or -ios
+#   SP_FRAMEWORKS   a directory of frameworks the SDK leaves out, or empty: on tvos, IOKit (tvos-iokit.sh).
+#                   Compilers take it as ${SP_FRAMEWORKS:+-F"$SP_FRAMEWORKS"}, since its path may have a space.
+#   SP_DATA_ROOT    where the app keeps Documents/ and Library/ in its data container, with a slash after it: empty
+#                   (the container's root), or on tvos Library/Caches/Slashplayed/, the one place tvOS lets an app
+#                   keep files. The scripts put it before every path they copy (shims/sphome.h is the app's side,
+#                   and the companion's Device.dataRoot its own).
+#   SP_HELPER_POINT the extension point the JIT helper claims (@HELPER_POINT@ in its Info.plist): Apple's AR viewer
+#                   point, or on tvos, whose installd doesn't know that one, com.apple.services
+#   SP_SUFFIX       appended to per-device work/ dirs (work/clienttest$SP_SUFFIX): empty, -ios, or -tvos
 # sp_plist <in> <out> [bundle id] fills an Info.plist template: @BUNDLE_ID@, @PLATFORM@
 # (CFBundleSupportedPlatforms), @DTPLATFORM@, @MINOS@, @FAMILY@ (UIDeviceFamily integers), @PLATFORM_KEYS@
 # (keys only this platform gets: on iOS a launch screen, without which the app runs in a scaled
@@ -23,6 +32,7 @@
 . "$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null || git rev-parse --show-toplevel)/scripts/config.sh"
 : "${SP_PLATFORM:=xros}"
 export SP_PLATFORM
+SP_FRAMEWORKS= SP_DATA_ROOT= SP_HELPER_POINT=com.apple.ar.viewer
 case $SP_PLATFORM in
   xros)
     SP_SDK=xros; SP_MINOS=27.0; SP_VTOOL=visionos
@@ -45,24 +55,41 @@ case $SP_PLATFORM in
     # (the client reads controllers itself, through GCController). ClientAssembly.swift has the same keys.
     _keys="$_keys<key>LSApplicationCategoryType</key><string>public.app-category.games</string><key>LSSupportsGameMode</key><true/>"
     _keys="$_keys<key>GCSupportsControllerUserInteraction</key><true/><key>GCSupportedGameControllers</key><array><dict><key>ProfileName</key><string>ExtendedGamepad</string></dict></array>" ;;
-  *) echo "unknown SP_PLATFORM $SP_PLATFORM (xros, ios)" >&2; exit 1 ;;
+  tvos)
+    # The test Apple TV (AppleTV18,1, A19) runs tvOS 27.3. 27.0: the 2026 model shipped with it.
+    SP_SDK=appletvos; SP_MINOS=27.0; SP_VTOOL=tvos
+    SP_TARGET=arm64-apple-tvos$SP_MINOS; SP_METAL_TARGET=air64-apple-tvos$SP_MINOS
+    _plat=AppleTVOS; _family='<integer>3</integer>'; SP_SUFFIX=-tvos
+    SP_DATA_ROOT=Library/Caches/Slashplayed/
+    SP_HELPER_POINT=com.apple.services
+    SP_FRAMEWORKS=$("$SP_ROOT/scripts/tvos-iokit.sh")
+    # The icon's keys, as actool's partial Info.plist has them for icons/tvos.xcassets. The controllers:
+    # the extended gamepad the client reads, and the Siri Remote (MicroGamepad), which works the launcher's
+    # screens and the game's cursor (shims/appkit/spremote.m), each on its own rather than merged into one
+    # without the newer remote's ring. ClientAssembly.swift has the same keys.
+    _keys='<key>UILaunchScreen</key><dict/><key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><string>App Icon</string></dict>'
+    _keys="$_keys<key>TVTopShelfImage</key><dict><key>TVTopShelfPrimaryImageWide</key><string>Top Shelf Image Wide</string></dict>"
+    _keys="$_keys<key>LSApplicationCategoryType</key><string>public.app-category.games</string>"
+    _keys="$_keys<key>GCSupportsControllerUserInteraction</key><true/><key>GCSupportedGameControllers</key><array><dict><key>ProfileName</key><string>ExtendedGamepad</string></dict><dict><key>ProfileName</key><string>MicroGamepad</string></dict></array><key>GCSupportsMultipleMicroGamepads</key><true/>" ;;
+  *) echo "unknown SP_PLATFORM $SP_PLATFORM (xros, ios, tvos)" >&2; exit 1 ;;
 esac
 _root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null || git rev-parse --show-toplevel)
 SP_VERSION=$(awk -F'"' '/^ *MARKETING_VERSION:/ {print $2; exit}' "$_root/apps/companion/project.yml" | sed -E 's/^([0-9.]*).*/\1/')
 [ -n "$SP_VERSION" ] || { echo "error: no MARKETING_VERSION in $_root/apps/companion/project.yml" >&2; exit 1; }
 sp_plist() {
   sed -e "s/@BUNDLE_ID@/$3/" -e "s/@VERSION@/$SP_VERSION/" -e "s/@PLATFORM@/$_plat/" -e "s/@DTPLATFORM@/$SP_SDK/" \
-    -e "s/@MINOS@/$SP_MINOS/" -e "s#@FAMILY@#$_family#" -e "s#@PLATFORM_KEYS@#$_keys#" "$1" > "$2"
+    -e "s/@MINOS@/$SP_MINOS/" -e "s/@HELPER_POINT@/$SP_HELPER_POINT/" -e "s#@FAMILY@#$_family#" -e "s#@PLATFORM_KEYS@#$_keys#" "$1" > "$2"
 }
 # sp_profile <bundle id> prints the newest development profile made for that bundle id
-# (apps/client/signing/regen.sh writes them), else the team wildcard profile.
+# (apps/client/signing/regen.sh writes them), else the team wildcard profile. Xcode makes one profile for iOS
+# and visionOS together, and tvOS's of its own, under the same bundle id, so the name says which.
 sp_profile() {
-  _best=; _wild=
+  _best=; _wild=; _kind=iOS; [ "$SP_PLATFORM" != tvos ] || _kind=tvOS
   for _f in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"/*.mobileprovision; do
     _n=$(security cms -D -i "$_f" 2>/dev/null | plutil -extract Name raw -o - - 2>/dev/null)
     case $_n in
-      "iOS Team Provisioning Profile: $1") [ -z "$_best" ] || [ "$_f" -nt "$_best" ] && _best=$_f ;;
-      "iOS Team Provisioning Profile: *") _wild=$_f ;;
+      "$_kind Team Provisioning Profile: $1") [ -z "$_best" ] || [ "$_f" -nt "$_best" ] && _best=$_f ;;
+      "$_kind Team Provisioning Profile: *") _wild=$_f ;;
     esac
   done
   echo "${_best:-$_wild}"

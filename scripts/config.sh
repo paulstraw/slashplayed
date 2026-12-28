@@ -7,9 +7,9 @@
 #                  `security find-identity -v -p codesigning`)
 #   SP_BUNDLE_ID   the device app's bundle ID, by convention <TEAMID>.slashplayed. Changing it gives the
 #                  app a new data container on the device, so every game file is copied again.
-#   SP_DEVICE      the device's UDID; else SP_DEVICE_XROS or SP_DEVICE_IOS for the platform being
+#   SP_DEVICE      the device's UDID; else SP_DEVICE_XROS, SP_DEVICE_IOS, or SP_DEVICE_TVOS for the platform being
 #                  built; else (sp_need_device) the one paired device of that platform devicectl lists
-#                  (for ios an iPad or an iPhone).
+#                  (for ios an iPad or an iPhone, for tvos an Apple TV).
 #   SP_INSTALL     the game install (scripts/flavor.sh defaults it to /Applications/World of Warcraft).
 # sp_need <var>... stops the script with a fix-it message if any is unset. Scripts call it (and
 # sp_need_device) only where they use the value, so a build that doesn't install needs no device.
@@ -46,14 +46,15 @@ sp_need() {
 }
 
 # sp_need_device sets SP_DEVICE for SP_PLATFORM (call it after sourcing scripts/platform.sh): SP_DEVICE,
-# else SP_DEVICE_XROS or SP_DEVICE_IOS, else the only paired physical device of the platform (a Vision
-# Pro for xros, an iPad or iPhone for ios) that `devicectl list devices` shows. Stops if there's none or
+# else SP_DEVICE_XROS, SP_DEVICE_IOS, or SP_DEVICE_TVOS, else the only paired physical device of the platform (a Vision
+# Pro for xros, an iPad or iPhone for ios, an Apple TV for tvos) that `devicectl list devices` shows. Stops if there's none or
 # several (an iPad and an iPhone both paired: set SP_DEVICE_IOS, or SP_DEVICE for one run).
 sp_need_device() {
   if [ -z "${SP_DEVICE:-}" ]; then
     case $SP_PLATFORM in
       xros) SP_DEVICE=${SP_DEVICE_XROS:-} ;;
       ios) SP_DEVICE=${SP_DEVICE_IOS:-} ;;
+      tvos) SP_DEVICE=${SP_DEVICE_TVOS:-} ;;
     esac
   fi
   if [ -z "${SP_DEVICE:-}" ]; then
@@ -62,14 +63,14 @@ sp_need_device() {
       { rm -f "$_list"; echo "devicectl couldn't list devices (is Xcode installed and selected? xcode-select -p)" >&2; exit 1; }
     # One "<udid> <name>" line per paired physical device of the platform.
     _found=$(python3 -c 'import json, sys
-platform, types = {"xros": ("visionOS", None), "ios": ("iOS", ("iPad", "iPhone"))}[sys.argv[2]]
+platform, types = {"xros": ("visionOS", None), "ios": ("iOS", ("iPad", "iPhone")), "tvos": ("tvOS", None)}[sys.argv[2]]
 for d in json.load(open(sys.argv[1]))["result"]["devices"]:
     hw, conn = d.get("hardwareProperties", {}), d.get("connectionProperties", {})
     if hw.get("platform") == platform and (types is None or hw.get("deviceType") in types) \
             and hw.get("reality") != "simulated" and conn.get("pairingState") == "paired":
         print(hw["udid"], d.get("deviceProperties", {}).get("name", ""))' "$_list" "$SP_PLATFORM")
     rm -f "$_list"
-    _noun=$([ "$SP_PLATFORM" = ios ] && echo "iPad or iPhone" || echo "Vision Pro")
+    case $SP_PLATFORM in ios) _noun="iPad or iPhone" ;; tvos) _noun="Apple TV" ;; *) _noun="Vision Pro" ;; esac
     case $(printf '%s' "$_found" | grep -c .) in
       0) echo "no $_noun is paired with this Mac: pair one in Xcode (Xcode > Open Developer Tool > Device Hub)," \
            "or set SP_DEVICE" >&2; exit 1 ;;

@@ -2,7 +2,7 @@
 # Builds spapple (apps/client/spapple: Apple's developer services for the launcher, through the vendored
 # isideload) as a static library for the device app:
 #
-#   scripts/build-spapple.sh [ios|xros]...     (default: both)
+#   scripts/build-spapple.sh [ios|xros|tvos]...     (default: all)
 #
 # Output, all under work/spapple/ (gitignored, never committed):
 #   <platform>/libspapple.a       the static library (built with no debug info)
@@ -22,7 +22,7 @@ ROOT=$PWD
 TOOLCHAIN=1.99.0
 CRATE=$ROOT/apps/client/spapple
 OUT=$ROOT/work/spapple
-PLATFORMS=${*:-ios xros}
+PLATFORMS=${*:-ios xros tvos}
 FEATURES=""  # the crate's own; isideload's are set in its Cargo.toml
 
 die() { echo "build-spapple: $*" >&2; exit 1; }
@@ -38,7 +38,8 @@ target_of() {
   case $1 in
     ios) echo aarch64-apple-ios ;;
     xros) echo aarch64-apple-visionos ;;
-    *) die "unknown platform $1 (ios, xros)" ;;
+    tvos) echo aarch64-apple-tvos ;;
+    *) die "unknown platform $1 (ios, xros, tvos)" ;;
   esac
 }
 for p in $PLATFORMS; do
@@ -61,7 +62,7 @@ export CARGO_ENCODED_RUSTFLAGS
 mkdir -p "$OUT"
 kept=""
 if [ -f "$OUT/BUILD.txt" ]; then
-  kept=$(grep -E '^(ios|xros):' "$OUT/BUILD.txt" | grep -vE "^($(echo $PLATFORMS | tr ' ' '|')):" || true)
+  kept=$(grep -E '^(ios|xros|tvos):' "$OUT/BUILD.txt" | grep -vE "^($(echo $PLATFORMS | tr ' ' '|')):" || true)
 fi
 lines=""
 for p in $PLATFORMS; do
@@ -69,6 +70,7 @@ for p in $PLATFORMS; do
   case $p in
     ios) export IPHONEOS_DEPLOYMENT_TARGET=26.0 ;;
     xros) export XROS_DEPLOYMENT_TARGET=27.0 ;;
+    tvos) export TVOS_DEPLOYMENT_TARGET=27.0 ;;
   esac
   mkdir -p "$OUT/$p"
   echo "building spapple for $target" >&2

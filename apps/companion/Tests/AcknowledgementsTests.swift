@@ -4,8 +4,8 @@ import XCTest
 /// scripts/build-idevice.sh; the companion's Acknowledgements/idevice.txt, the device app's
 /// licenses/idevice.txt) must name every crate whose code is in that platform's archive, each with a license
 /// text. The archive's own symbols say which crates those are (Rust's v0 mangling names each path's crate),
-/// so this doesn't trust the cargo tree the notices came from. Needs scripts/build-idevice.sh for all three
-/// platforms and scripts/build-spapple.sh for both devices' (CLAUDE.md's build order; CI does it before the
+/// so this doesn't trust the cargo tree the notices came from. Needs scripts/build-idevice.sh for every
+/// platform and scripts/build-spapple.sh for the devices' (CLAUDE.md's build order; CI does it before the
 /// tests); spapple's notices are checked the same way.
 final class AcknowledgementsTests: XCTestCase {
     static let idevice = ClientAssemblyTests.repo.appending(path: "work/idevice")
@@ -71,6 +71,7 @@ final class AcknowledgementsTests: XCTestCase {
     func testMacNoticesListEveryLinkedCrate() async throws { try await check("macos") }
     func testIOSNoticesListEveryLinkedCrate() async throws { try await check("ios") }
     func testVisionOSNoticesListEveryLinkedCrate() async throws { try await check("xros") }
+    func testTVOSNoticesListEveryLinkedCrate() async throws { try await check("tvos") }
 
     /// spapple's notices (scripts/build-spapple.sh; the device app's licenses/spapple.txt), the same way: the
     /// launcher links it, isideload and its crates with it.
@@ -81,6 +82,7 @@ final class AcknowledgementsTests: XCTestCase {
     }
     func testIOSSpappleNoticesListEveryLinkedCrate() async throws { try await spapple("ios") }
     func testVisionOSSpappleNoticesListEveryLinkedCrate() async throws { try await spapple("xros") }
+    func testTVOSSpappleNoticesListEveryLinkedCrate() async throws { try await spapple("tvos") }
 
     /// The parser reads crate-notices.py's lines: a renamed library, a plain one, and a shared text.
     func testNoticesParsing() throws {

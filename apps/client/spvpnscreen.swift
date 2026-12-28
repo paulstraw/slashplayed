@@ -37,6 +37,12 @@ private struct VPNView: View {
     let useOwn: () -> Void
     let keepMine: () -> Void
 
+    #if os(tvOS)
+    private let tv = true, allow = "choose Allow"
+    #else
+    private let tv = false, allow = "tap Allow"
+    #endif
+
     // What Slashplayed's VPN carries: only 10.7.0.1, which it sends back to this device, so any of the device's own
     // listeners is reachable there, as through LocalDevVPN; nothing else is routed into it.
     private var ownWords: String {
@@ -64,7 +70,7 @@ private struct VPNView: View {
             // The button tries again: after Don't Allow, or a start that didn't come up.
             LauncherScreen(model: screen, title: "Turn on Slashplayed's VPN",
                            message: ownWords + "\n\nThe first time, your \(noun) asks to add Slashplayed's VPN "
-                               + "configuration: tap Allow, and enter your passcode if it asks. Once it's on, the game "
+                               + "configuration: \(allow), and enter your passcode if it asks. Once it's on, the game "
                                + "starts by itself.") {
                 VStack(spacing: 20) {
                     Button("Turn On Slashplayed's VPN", action: turnOn)
@@ -73,6 +79,13 @@ private struct VPNView: View {
                     Button("Use Another VPN", action: keepMine).foregroundStyle(gold)
                 }
             }
+        } else if tv {
+            // No LocalDevVPN to open and no share sheet for WireGuard's tunnel: Slashplayed's own is the way.
+            LauncherScreen(model: screen, title: "Turn on your loopback VPN",
+                           message: "Slashplayed prepares the game through a loopback VPN, and none is on.\n\n"
+                               + (hasTunnel ? "Use Slashplayed's own, or turn on yours. The game then starts by itself."
+                                  : "An Apple TV needs Slashplayed's own, which only a paid Apple Developer team can sign. "
+                                    + "On your Mac, pick that team in Slashplayed Companion and press Play.")) { backToOwn }
         } else if localDevVPN {
             LauncherScreen(model: screen, title: "Turn on LocalDevVPN",
                            message: "Slashplayed prepares the game through LocalDevVPN, and it's off. It doesn't turn itself back on when this \(noun) restarts.\n\nOnce it's on, the game starts by itself.") {
@@ -144,7 +157,7 @@ private struct VPNView: View {
                 + "no network, so Airplane Mode won't help.\n\nJoin a Wi-Fi network, and the game starts by itself."
         }
         let vpn = model.mode == 1 ? "Slashplayed's VPN" : localDevVPN ? "LocalDevVPN" : "Your VPN"
-        #if os(visionOS)
+        #if os(visionOS) || os(tvOS)
         return "\(vpn) is on, but this \(noun)'s developer services don't answer through it. They answer through a "
             + "loopback VPN only on a Wi-Fi network.\n\nJoin one, and the game starts by itself."
         #else
@@ -201,7 +214,7 @@ private struct NetView: View {
     }
 
     private var message: String {
-        #if os(visionOS)
+        #if os(visionOS) || os(tvOS)
         "The game signs in to Battle.net as it starts, and this \(noun) isn't online.\n\nJoin a Wi-Fi network, "
             + "and the game starts by itself."
         #else

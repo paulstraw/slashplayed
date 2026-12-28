@@ -17,3 +17,5 @@ Figma; these SVGs are exported from it (text outlined) and rendered with `rsvg-c
   `<Layer>.solidimagestacklayer/Content.imageset/visionos-<layer>.png`: back from
   `icon-visionos-back.svg` (opaque), middle from `Assets/medallion.svg`, front from `Assets/S.svg`
   (transparent). visionOS masks the stack to a circle.
+- The Apple TV icon and top shelf images are `apps/client/icons/tvos.xcassets`, rendered from the same layers by
+  `swift art/tvos-icons.swift` (from the repo's root). Run it again after a change to the layers.

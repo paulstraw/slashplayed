@@ -146,7 +146,7 @@ private struct StepPage: View {
         case .install:
             "You sign in to Battle.net on the device. A game Battle.net installed here adds two things: copying its files to a device instead of streaming, and Play with My Mac's Battle.net, a fallback sign-in in the menu by Play."
         case .firstInstall:
-            "Install builds the app (about a minute the first time), signs it with your team, installs it, copies each game you chose, and pairs an iPad or iPhone over USB. Keep the iPad or iPhone unlocked and on its cable, or wear the headset, until it's done."
+            "Install builds the app (about a minute the first time), signs it with your team, installs it, copies each game you chose, and pairs an iPad or iPhone over USB, or an Apple TV with the code it shows. Keep the iPad or iPhone unlocked and on its cable, or wear the headset, until it's done."
         }
     }
 
@@ -357,9 +357,9 @@ private struct DeviceLine: View {
                     if let reason = info.device.unsupportedReason(model: info.model) {
                         Text(reason).foregroundStyle(.orange)
                     } else if info.developerMode == false {
-                        Text("Developer Mode is off: Settings > Privacy & Security > Developer Mode.").foregroundStyle(.orange)
+                        Text("Developer Mode is off: Settings > \(info.device.kind == .appleTV ? "General > " : "")Privacy & Security > Developer Mode.").foregroundStyle(.orange)
                     } else {
-                        Text(info.reachable ? "Paired and connected" : info.device.kind == .headset
+                        Text(info.reachable ? "Paired and connected" : !info.device.kind.hasUSB
                              ? "Paired (asleep or away now; that's fine until you play)"
                              : "Paired (not connected now; plug it in with USB when you play)")
                             .foregroundStyle(.secondary)
@@ -383,6 +383,8 @@ private struct PairingHelp: View {
             Text("iPad or iPhone: connect it with USB and unlock it. Click Allow when this Mac asks to let the accessory connect, then tap Trust on the device.")
                 .fixedSize(horizontal: false, vertical: true)
             Text("Vision Pro: on the headset, open Settings > General > Remote Devices. Then in Xcode, choose Xcode > Open Developer Tool > Device Hub, select the headset, and pair it.")
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Apple TV: on it, open Settings > Remotes and Devices > Remote App and Devices. Then in Xcode's Device Hub, select the Apple TV, and type the code it shows.")
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(10)
@@ -433,7 +435,8 @@ private struct InstallList: View {
 
     /// What an unreachable device needs before Install can reach it.
     private func wake(_ d: Onboarding.DeviceInfo) -> String? {
-        d.reachable ? nil : d.device.kind == .headset ? "Put on the headset first." : "Connect it with USB first."
+        d.reachable ? nil : d.device.kind == .headset ? "Put on the headset first."
+            : d.device.kind == .appleTV ? "Wake the Apple TV first." : "Connect it with USB first."
     }
 }
 
@@ -528,6 +531,10 @@ private struct ReadyPage: View {
                 }
                 if kinds.contains(.headset) {
                     Text("• Vision Pro, the first time: Slashplayed shows a code. Open Settings > General > Remote Devices on the headset and type it into Slashplayed. Leave the other entries there alone: one is this Mac.")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if kinds.contains(.appleTV) {
+                    Text("• Apple TV: play with a game controller, or a Bluetooth keyboard and mouse. The Siri Remote works too, slowly: Slashplayed's Settings there say what each button does.")
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Text("• Sign in to Battle.net there. Slashplayed keeps the sign-in in the device's keychain.")

@@ -208,7 +208,7 @@ final class Settings: ObservableObject {
     // shows Documents/ there): its shareddocuments:// URL is the folder's path. Before the game's first start
     // there's no folder yet, so Files opens at the app's Documents/.
     func openInFiles(_ flavor: String) {
-        let documents = (NSHomeDirectory() as NSString).appendingPathComponent("Documents")
+        let documents = (sp_home_directory() as NSString).appendingPathComponent("Documents")
         var folder = (documents as NSString).appendingPathComponent("_\(flavor)_")
         var directory: ObjCBool = false
         if !FileManager.default.fileExists(atPath: folder, isDirectory: &directory) || !directory.boolValue { folder = documents }
@@ -386,17 +386,19 @@ struct SettingsView: View {
                     battleNet
                     signing
                     display
-                    #if !os(visionOS)
+                    #if os(tvOS)
+                    remote
+                    #elseif !os(visionOS)
                     touch
                     #endif
                     ForEach(settings.now.games, id: \.flavor) { game($0) }
                     about
                 }
-                .listStyle(.insetGrouped)
+                .settingsList()
                 .onAppear { settings.scrollTo = { id in proxy.scrollTo(id, anchor: .top) } }
             }
             .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineTitle()
             .toolbar { DoneButton(settings: settings) }
             .navigationDestination(for: Page.self) { page in
                 switch page {
@@ -410,7 +412,7 @@ struct SettingsView: View {
         .alert(title, isPresented: Binding(get: { settings.confirmation != nil }, set: { if !$0 { settings.confirmation = nil } }),
                presenting: settings.confirmation) { c in
             // The default (Return, and drawn as the preferred action), as UIKit's preferredAction made it.
-            Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
+            Button("Cancel", role: .cancel) {}.alertDefault()
             Button(button(c), role: .destructive) { settings.confirm(c) }
         } message: { c in
             Text(message(c))
@@ -507,11 +509,36 @@ struct SettingsView: View {
         } header: {
             Text("Display")
         } footer: {
-            Text("This device only. Automatic is 1x on Vision Pro and iPad, and 2x on iPhone. On an iPhone at 1x, set the game’s render scale to 100% in its graphics settings.")
+            Text("This device only. \(scaleWords)")
         }
     }
 
-    #if !os(visionOS)
+    private var scaleWords: String {
+        #if os(tvOS)
+        "Automatic is 1x, 1080p, on Apple TV. 2x is 4K: sharper text, and much more work for the same picture."
+        #else
+        "Automatic is 1x on Vision Pro and iPad, and 2x on iPhone. On an iPhone at 1x, set the game’s render scale to 100% in its graphics settings."
+        #endif
+    }
+
+    #if os(tvOS)
+    // Nothing to set: what the remote does in a game (shims/appkit/spremote.m), since nothing in the game says.
+    private var remote: some View {
+        Section {
+            LabeledContent("Move the Pointer", value: "Slide on the clickpad")
+            LabeledContent("Left Click", value: "Click the center")
+            LabeledContent("Right Click, or Turn", value: "Play/Pause, held to turn")
+            LabeledContent("Run", value: "Hold both")
+            LabeledContent("Zoom and Scroll", value: "Click the ring’s top or bottom")
+            LabeledContent("Type", value: "Hold Play/Pause still, then let go")
+            LabeledContent("Escape", value: "Back")
+        } header: {
+            Text("Siri Remote")
+        } footer: {
+            Text("A game controller, or a Bluetooth keyboard and mouse, plays better: pair them in the Apple TV’s Settings > Remotes and Devices.")
+        }
+    }
+    #elseif !os(visionOS)
     // Finger chords (spevent.m): two fingers right-click, three middle-click, at one finger's spot; two held
     // still open the edit menu (Copy, Paste, and Keyboard) as they lift.
     private var touch: some View {
@@ -560,7 +587,9 @@ struct SettingsView: View {
             }
             GameAccountField(settings: settings, flavor: g.flavor, saved: g.account ?? "")
             if g.installed { NavigationLink("Addons", value: Page.addons(g.flavor)) }
+            #if !os(tvOS)  // no Files app
             Button("Open in Files") { settings.openInFiles(g.flavor) }
+            #endif
             Button("Reset Game Settings", role: .destructive) { settings.confirmation = .reset(g.flavor) }
         } header: {
             Text(g.name)
@@ -650,16 +679,20 @@ struct AcknowledgementsView: View {
             // technique, and none of its code is in the app. LocalDevVPN's license (the StosVPN License, the
             // SideStore Team's) asks for its name and its holder's, so both are given.
             Section {
+                #if os(tvOS)  // no browser to open it in
+                LabeledContent("LocalDevVPN", value: "github.com/jkcoxson/LocalDevVPN")
+                #else
                 Link("LocalDevVPN", destination: URL(string: "https://github.com/jkcoxson/LocalDevVPN")!)
+                #endif
             } footer: {
                 Text("Slashplayed’s own VPN works the way LocalDevVPN, by the SideStore Team, does: it sends each packet "
                      + "back to this device with its addresses swapped. Thanks to the SideStore Team for the technique. "
                      + "LocalDevVPN is under the StosVPN License; none of its code is in Slashplayed, whose VPN is its own.")
             }
         }
-        .listStyle(.insetGrouped)
+        .settingsList()
         .navigationTitle("Acknowledgements")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .toolbar { DoneButton(settings: settings) }
     }
 }
@@ -671,13 +704,19 @@ struct LicenseView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UITextView {
         let text = UITextView()
+        #if os(tvOS)
+        // Focusable, and scrolled by a finger on the remote.
+        text.isSelectable = true
+        text.panGestureRecognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
+        #else
         text.isEditable = false
+        text.dataDetectorTypes = .link
+        #endif
         text.backgroundColor = .clear
         text.textColor = .label
         text.font = .preferredFont(forTextStyle: .body)
         text.adjustsFontForContentSizeCategory = true
         text.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 24, right: 16)
-        text.dataDetectorTypes = .link
         let raw = try? String(contentsOfFile: license.path, encoding: .utf8)
         text.text = raw.map { (license.path as NSString).pathExtension == "html" ? sp_html_text($0) : $0 } ?? "This license can’t be read."
         return text

@@ -169,7 +169,7 @@ final class DeviceBindCheckTests: XCTestCase {
         }.filter { fm.fileExists(atPath: $0.path) }
         XCTAssertFalse(exes.isEmpty)
         var failing = 0
-        for platform in ["xros", "ios"] {
+        for platform in ["xros", "ios", "tvos"] {
             let manifestURL = ClientAssemblyTests.repo.appending(path: "build/\(platform)/exports.json")
             let manifest = try BindCheck.Manifest(manifestURL), exports = try Data(contentsOf: manifestURL)
             for exe in exes {

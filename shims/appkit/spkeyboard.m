@@ -90,7 +90,9 @@ static NSUInteger sp_kb_revocable;                // how many at the end of sp_k
 static NSString *sp_kb_sent = @"";                // the buffer's text as the game holds it once the rest of
                                                   // sp_kb_pending (not sp_kb_revocable's) goes out
 static SPEvent *sp_kb_down;                       // the key down now; its up is the next tick's
+#if !TARGET_OS_TV
 static void sp_kb_button_update(void);            // the Keyboard button (below): shown or not
+#endif
 
 // s after a press of sp_sync's: Backspace takes off the last Unicode scalar, as the game's box deletes.
 static NSString *sp_kb_after(NSString *s, SPEvent *e) {
@@ -147,10 +149,12 @@ static void sp_kb_press(unsigned short mac, NSString *chars, BOOL synced) {
     if (!sp_kb_down) sp_kb_tick();
 }
 
+#if !TARGET_OS_TV
 static void sp_kb_backspace(BOOL synced) {
     unichar c = 0x7F;
     sp_kb_press(0x33, [NSString stringWithCharacters:&c length:1], synced);
 }
+#endif
 
 static void sp_kb_return(void) {
     sp_kb_press(0x24, @"\r", NO);
@@ -164,6 +168,111 @@ static void sp_kb_type(NSString *s) {
     }];
 }
 
+#if TARGET_OS_TV
+// ---- the Apple TV's keyboard
+//
+// tvOS has no keyboard over an app's own view: a text field takes the screen to edit in (or a nearby iPhone
+// types into it), so the text comes whole: a field, then what to do with it. Send ends with Return, which
+// sends a chat line, answers a dialog, and names a character; Type Only does just that. As on an iPhone, nothing here
+// logs what's typed, or how much.
+//
+// It opens for a box that gains focus in game (the SPKeyboard addon, as on an iPhone), at a click on the
+// Keyboard button on the login and character screens, and anywhere by holding Play/Pause (spremote.m).
+static BOOL sp_kb_strip_seen;  // the game has been entered
+static BOOL sp_kb_focused;     // in game, a box has focus
+
+static void sp_remote_keyboard(void) {
+    UIViewController *root = sp_window.rootViewController;
+    if (!root || root.presentedViewController) return;
+    NSString *message = sp_kb_focused ? nil
+                      : sp_kb_strip_seen ? @"Click the game's text box first. To chat, choose Send with the field empty."
+                                         : @"Click the game's text box first.";
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Type in the Game" message:message
+                                                           preferredStyle:UIAlertControllerStyleAlert];
+    [sheet addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    }];
+    __weak UIAlertController *weak = sheet;
+    void (^type)(BOOL) = ^(BOOL send) {
+        NSString *text = weak.textFields.firstObject.text;
+        // Once the game has its events back, so the first key isn't lost to the sheet's closing.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            if (text.length) sp_kb_type(text);
+            if (send) sp_kb_return();
+        });
+    };
+    UIAlertAction *send = [UIAlertAction actionWithTitle:@"Send" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { type(YES); }];
+    [sheet addAction:send];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Type Only" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { type(NO); }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.preferredAction = send;
+    sp_remote_set_system(YES);
+    // Straight to the typing: the sheet's buttons are for after it.
+    [root presentViewController:sheet animated:YES completion:^{ [weak.textFields.firstObject becomeFirstResponder]; }];
+    sp_keyboard_say(@"up (Apple TV)");
+}
+
+// The Keyboard button: nothing on the login and character screens says a box has focus (addons don't run
+// there), and holding Play/Pause is no one's first guess, so until the game is entered a button in the corner
+// does it, as on an iPhone. Drawn only: UIKit has no pointer here and its focus engine none of the game's
+// input, so the cursor's clicks are matched to it (sp_remote_button).
+static UIView *sp_remote_kb_view;
+
+static void sp_remote_kb_button_update(void) {
+    UIView *host = sp_window.rootViewController.view;
+    BOOL show = !sp_kb_strip_seen && !sp_remote_typed && !sp_remote_system && [host isKindOfClass:SPInputView.class];
+    if (!show && !sp_remote_kb_view) return;
+    if (sp_kb_strip_seen) {
+        [sp_remote_kb_view removeFromSuperview];
+        sp_remote_kb_view = nil;
+        return;
+    }
+    if (!sp_remote_kb_view) {
+        UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"keyboard"]];
+        UILabel *label = [[UILabel alloc] init];
+        label.text = @"Keyboard";
+        label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCallout];
+        label.textColor = icon.tintColor = UIColor.whiteColor;
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[icon, label]];
+        row.spacing = 14;
+        row.alignment = UIStackViewAlignmentCenter;
+        CGSize fit = [row systemLayoutSizeFittingSize:UILayoutFittingCompressedSize];
+        CGSize size = CGSizeMake(ceil(fit.width) + 56, ceil(fit.height) + 28);
+        UIView *v = [[UIView alloc] initWithFrame:(CGRect){CGPointZero, size}];
+        row.frame = CGRectMake(28, 14, ceil(fit.width), ceil(fit.height));
+        [v addSubview:row];
+        v.backgroundColor = [UIColor colorWithWhite:0.16 alpha:0.9];
+        v.layer.cornerRadius = size.height / 2;
+        v.layer.zPosition = 1;  // over the client's CAMetalLayer, under the cursor and the loading screen
+        v.userInteractionEnabled = NO;
+        sp_remote_kb_view = v;
+    }
+    if (sp_remote_kb_view.superview != host) [host addSubview:sp_remote_kb_view];
+    UIEdgeInsets safe = host.safeAreaInsets;
+    CGSize size = sp_remote_kb_view.bounds.size;
+    CGPoint center = CGPointMake(host.bounds.size.width - safe.right - size.width / 2, safe.top + size.height / 2);
+    if (!CGPointEqualToPoint(center, sp_remote_kb_view.center)) sp_remote_kb_view.center = center;
+    if (sp_remote_kb_view.hidden == show) sp_remote_kb_view.hidden = !show;
+    UIColor *back = [UIColor colorWithWhite:sp_remote_kb_hit() ? 0.4 : 0.16 alpha:0.9];
+    if (![back isEqual:sp_remote_kb_view.backgroundColor]) sp_remote_kb_view.backgroundColor = back;
+}
+
+// Whether the cursor is over the button.
+static BOOL sp_remote_kb_hit(void) {
+    return sp_remote_kb_view && !sp_remote_kb_view.hidden && !sp_mouse_frozen && !sp_cursor_hide_count &&
+           CGRectContainsPoint(sp_remote_kb_view.frame, sp_to_uikit(sp_mouse));
+}
+
+// From the strip, when it changes, as on an iPhone (below): a box that gains focus opens the keyboard, unless a
+// hardware one has typed. One closed with Cancel stays closed until the UI focuses a box again.
+static void sp_keyboard_focus(BOOL known, CGRect box) {
+    if (known && !sp_kb_strip_seen) sp_keyboard_say(@"the SPKeyboard addon's strip is showing");
+    sp_kb_strip_seen |= known;
+    sp_kb_focused = known && !CGRectIsNull(box);
+    if (sp_kb_focused && !sp_remote_typed) sp_remote_keyboard();
+}
+#else
 // sp_sync's presses not yet gone out, dropped: sp_kb_sent is then what the game will hold.
 static void sp_kb_take_back(void) {
     [sp_kb_pending removeObjectsInRange:NSMakeRange(sp_kb_pending.count - sp_kb_revocable, sp_kb_revocable)];
@@ -836,4 +945,5 @@ static void sp_keyboard_focus(BOOL known, CGRect box) {
     if (GCKeyboard.coalescedKeyboard || sp_window.rootViewController.presentedViewController) return;
     sp_keyboard_open(r);
 }
+#endif // !TARGET_OS_TV
 #endif

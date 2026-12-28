@@ -17,7 +17,7 @@ SP_PLATFORM=ios SP_FLAVOR=classic_era apps/client/seed-client.sh   # the Mac's c
 SP_PLATFORM=ios SP_FLAVOR=classic_era apps/client/run.sh
 ```
 
-`SP_PLATFORM` is `xros` (the default) or `ios`. `SP_FLAVOR` is `classic_era`, `anniversary`, `classic`
+`SP_PLATFORM` is `xros` (the default), `ios`, or `tvos`. `SP_FLAVOR` is `classic_era`, `anniversary`, `classic`
 (MoP Classic, Battle.net's `_classic_`), `retail`, or `forever`. `apps/client/build.sh` builds the app with
 no game in it, as the companion does. A game's client goes into the app's data container on its own:
 `seed-client.sh` copies the Mac's installed one, or the device installs it when you tap the game. The
@@ -71,8 +71,8 @@ When a patch adds an import the shims don't cover, the companion's bind check sa
 supported yet. `scripts/recon/check-patch.sh` gives the same answer. To fix it:
 
 1. Let Battle.net update the game on your Mac. Regenerating needs the installed clients.
-2. Run `scripts/recon/regen.sh xros`, then `scripts/recon/regen.sh ios`. It needs Python 3 with PyYAML
-   (`pip install pyyaml`). The second run must show no diff; if it does, the platforms need separate
+2. Run `scripts/recon/regen.sh xros`, then `scripts/recon/regen.sh ios` and `scripts/recon/regen.sh tvos`.
+   It needs Python 3 with PyYAML (`pip install pyyaml`). The later runs must show no diff; if it does, the platforms need separate
    generated sets. Scratch goes to `work/regen/`.
 3. Review the `shims/generated/` diff like any other source change. Generated stubs only log: an import
    the client really uses needs a hand-written implementation (`EXTRA_CODE` or `EXTRA_INCLUDES` in

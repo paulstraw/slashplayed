@@ -6,6 +6,20 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- **Apple TV, experimentally.** The Mac companion can set up Slashplayed on the 2026 Apple TV 4K, with tvOS 27
+  and a paid Apple Developer Program team. Play with a game controller, a Bluetooth keyboard and mouse, or the
+  Siri Remote as a mouse, and type with the tvOS keyboard. Only World of Warcraft Forever has been tried on it, and
+  only for minutes, so expect problems.
+
+### Known issues
+
+- An Apple TV gets hot within minutes in the game world, and the frame rate drops: from 44 to 32 fps in the first
+  four minutes, at 1080p. Lower graphics settings may help.
+- An Apple TV can delete Slashplayed's files when it runs short of space and Slashplayed isn't open. The game
+  downloads again, but settings and addons kept only on the Apple TV are lost.
+
 ## [1.15.1] - 2026-12-26
 
 ### Fixed

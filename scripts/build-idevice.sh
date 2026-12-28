@@ -3,7 +3,7 @@
 # for the on-device JIT helper (apps/client/helper): the RemotePairing tunnel through LocalDevVPN,
 # debugserver over RSD, mounting the developer disk image, and installing provisioning profiles. Never a prebuilt archive.
 #
-#   scripts/build-idevice.sh [ios|xros]...     (default: both)
+#   scripts/build-idevice.sh [ios|xros|tvos|macos]...     (default: all)
 #
 # Output, all under work/idevice/ (gitignored, never committed):
 #   src/                          the clone, checked out at the pinned commit
@@ -28,7 +28,8 @@
 #   misagent (installing the app's renewed provisioning profiles, so the device keeps itself signed),
 #   and core_device (CoreDevice's app service: the relaunch to the start screen when a game exits).
 #   The companion: usbmuxd (the device and its lockdown pair record, held in memory, never logged) and
-#   remote_pairing (pairing through remotepairingdeviced's lockdown service).
+#   remote_pairing (pairing through remotepairingdeviced's lockdown service), and tunnel_tcp_stack, whose
+#   module has the pairing over the network an Apple TV needs, with the code it shows (rppairing_pair_network).
 # - rustls with the pure-Rust rustcrypto provider, not the crate's default aws-lc: nothing on the
 #   helper's path opens a TLS session (the RemotePairing tunnel encrypts on its own, RSD services skip
 #   lockdown's TLS, and Apple's signing server is plain HTTP), but idevice only defines PairingFile, and
@@ -47,9 +48,9 @@ REPO=https://github.com/jkcoxson/idevice
 TOOLCHAIN=1.99.0
 TLS=${SP_IDEVICE_TLS:-rustcrypto}
 DEVICE_FEATURES="tunnel_tcp_stack debug_proxy cryptexd mobile_image_mounter misagent core_device $TLS"
-MAC_FEATURES="usbmuxd remote_pairing $TLS"
+MAC_FEATURES="usbmuxd remote_pairing tunnel_tcp_stack $TLS"
 OUT=$ROOT/work/idevice
-PLATFORMS=${*:-ios xros macos}
+PLATFORMS=${*:-ios xros tvos macos}
 
 die() { echo "build-idevice: $*" >&2; exit 1; }
 
@@ -67,8 +68,9 @@ targets() {
   case $1 in
     ios) echo aarch64-apple-ios ;;
     xros) echo aarch64-apple-visionos ;;
+    tvos) echo aarch64-apple-tvos ;;
     macos) echo aarch64-apple-darwin x86_64-apple-darwin ;;
-    *) die "unknown platform $1 (ios, xros, macos)" ;;
+    *) die "unknown platform $1 (ios, xros, tvos, macos)" ;;
   esac
 }
 for p in $PLATFORMS; do
@@ -110,13 +112,14 @@ export CARGO_ENCODED_RUSTFLAGS
 rm -f "$OUT/BUILD.txt.tmp"
 kept=""
 if [ -f "$OUT/BUILD.txt" ]; then
-  kept=$(grep -E '^(ios|xros|macos)[ :]' "$OUT/BUILD.txt" | grep -vE "^($(echo $PLATFORMS | tr ' ' '|'))[ :]" || true)
+  kept=$(grep -E '^(ios|xros|tvos|macos)[ :]' "$OUT/BUILD.txt" | grep -vE "^($(echo $PLATFORMS | tr ' ' '|'))[ :]" || true)
 fi
 rm -f "$OUT/BUILD.txt"
 for p in $PLATFORMS; do
   case $p in
     ios) export IPHONEOS_DEPLOYMENT_TARGET=26.0; features=$DEVICE_FEATURES; ships="the Slashplayed app's JIT helper on iPadOS and iOS" ;;
     xros) export XROS_DEPLOYMENT_TARGET=27.0; features=$DEVICE_FEATURES; ships="the Slashplayed app's JIT helper on visionOS" ;;
+    tvos) export TVOS_DEPLOYMENT_TARGET=27.0; features=$DEVICE_FEATURES; ships="the Slashplayed app's JIT helper on tvOS" ;;
     macos) export MACOSX_DEPLOYMENT_TARGET=15.0; features=$MAC_FEATURES; ships="Slashplayed Companion" ;;
   esac
   mkdir -p "$OUT/$p"

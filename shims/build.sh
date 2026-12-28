@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds every shim dylib for one device platform, unsigned, into build/<platform>/ at the repo root:
-#   shims/build.sh <xros|ios>
+#   shims/build.sh <xros|ios|tvos>
 # The sources are committed, so this works from a clean clone: shims/generated/ (gen_stubs.py's
 # output, one set for both platforms; scripts/recon/regen.sh remakes it after a game patch) #includes
 # the hand-written files beside it (appkit/, audio/, ...), and its build.sh runs system/build.sh for
@@ -8,8 +8,8 @@
 # library in rewrite-map.txt provides on the device), which the companion's bind check reads.
 set -e
 case $1 in
-  xros|ios) ;;
-  *) echo "usage: $0 <xros|ios>" >&2; exit 1 ;;
+  xros|ios|tvos) ;;
+  *) echo "usage: $0 <xros|ios|tvos>" >&2; exit 1 ;;
 esac
 cd "$(dirname "$0")"
 OUT=../build/$1

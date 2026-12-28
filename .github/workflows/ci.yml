@@ -26,7 +26,7 @@ concurrency:
 
 env:
   # The xcode-27 image (arm64, GA since 2026-10-15) carries Xcode 27.0, 27.1 (the default) and 27.2.
-  # 27.1 has the visionOS 27 and iOS 27.1 SDKs the shims build against and matches the maintainer's
+  # 27.1 has the visionOS 27, iOS 27.1, and tvOS 27.1 SDKs the shims build against and matches the maintainer's
   # toolchain; pinned rather than the default so an image update can't change it under a PR.
   XCODE_APP: /Applications/Xcode_27.1.app
   # Matches the local toolchain (xcodegen --version). The checksum is the digest GitHub publishes for the
@@ -44,11 +44,13 @@ env:
     work/idevice/include
     work/idevice/ios
     work/idevice/xros
+    work/idevice/tvos
     work/idevice/macos
   SPAPPLE_CACHE_PATHS: |
     work/spapple/BUILD.txt
     work/spapple/ios
     work/spapple/xros
+    work/spapple/tvos
 
 jobs:
   # Greps only, so a scrub or hardcoding slip fails in seconds rather than after the builds.
@@ -155,7 +157,7 @@ jobs:
       - name: Fetch the start screen's font
         run: scripts/fetch-font.sh
 
-      # The shims for both platforms, from the committed shims/generated/, build inside this step:
+      # The shims for every platform, from the committed shims/generated/, build inside this step:
       # bundle-resources.sh --build runs shims/build.sh <platform>, beside the launcher, the JIT helper,
       # and the icon, into staging (build/companion/resources) in the background while xcodebuild
       # compiles the app, names the platform whose build failed, and --install then copies them into the
@@ -179,7 +181,7 @@ jobs:
           persist-credentials: false
 
       # idevice for every platform (test.sh's idevice-config.sh links the macOS one; AcknowledgementsTests
-      # checks all three archives' notices). No font and no shims: the fixtures are built from
+      # checks every archive's notices). No font and no shims: the fixtures are built from
       # research/loadertest and the committed shims/generated/rewrite-map.txt, and the tests that read
       # build/<platform>/exports.json are opt-in.
       - uses: ./.github/actions/companion-deps

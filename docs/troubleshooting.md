@@ -103,9 +103,11 @@ copying on, every game file is copied again. Only change them on purpose.
     the accessory connect, then tap Trust on the device. It shows up in the step on its own.
   - Vision Pro: on the headset open Settings > General > Remote Devices; then in Xcode choose
     Xcode > Open Developer Tool > Device Hub, select the headset, and pair it.
+  - Apple TV: on it open Settings > Remotes and Devices > Remote App and Devices; then select it in Device
+    Hub, and type the code it shows.
 - **"This iPad can't run Slashplayed"** (or "This iPhone…", or your device's name): Slashplayed needs
   an iPad with an M1 chip or later, the iPad (A16), or the A17 Pro iPad mini, an iPhone 13 Pro,
-  iPhone 14, or later, or a Vision Pro. The game needs more than the 4 GB of memory the iPhone 13, 13
+  iPhone 14, or later, a Vision Pro, or the 2026 Apple TV 4K. The game needs more than the 4 GB of memory the iPhone 13, 13
   mini, and SE (3rd generation) and the other A-chip iPads (the iPad mini 6, the 10th-generation iPad,
   and the 4th-generation iPad Air) have, and the 2018 and 2020 iPad Pros (A12X and A12Z) lack an
   instruction it uses. The device menus still list such a device, marked "not supported", but don't let
@@ -301,6 +303,7 @@ These come from **Play with My Mac's Battle.net** (the menu by Play), the only P
   it) and the step continues on its own. Unworn on a desk, it usually stays reachable for listings,
   copies and installs; once taken off it locks.
 - **iPad or iPhone**: connect it with its USB cable.
+- **Apple TV**: it has to be on, and on the same network as the Mac.
 
 ### "Waiting for Battle.net to finish updating…"
 
@@ -477,7 +480,9 @@ shows the same message:
   pairing record, or the device stopped accepting it. On an iPad or iPhone, connect it to the Mac with
   its USB cable and press **Play** (or **File > Update Client**): the companion pairs it over USB, with
   no prompt on the device. **File > Pair Again** makes a new pairing at any time. The Vision Pro pairs
-  on its own instead (below).
+  on its own instead (below). An Apple TV pairs over the network: keep **Settings > Remotes and Devices >
+  Remote App and Devices** open on it, press **Play**, and type its code on the Mac. If the companion doesn't
+  find it, allow Slashplayed Companion under the Mac's System Settings > Privacy & Security > Local Network.
 - **"Pair Slashplayed with this Vision Pro"** (on the headset): its first launch, or after Slashplayed
   was removed under Remote Devices. Open **Settings > General > Remote Devices** and keep it open; when
   it shows a code, type it into Slashplayed. The first time, the headset asks to let Slashplayed find

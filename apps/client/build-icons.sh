@@ -6,7 +6,8 @@
 # background under two glass layers, the medallion and the S; actool also writes the loose
 # AppIcon60x60@2x.png and AppIcon76x76@2x~ipad.png older lookups use). visionOS has no .icon, so
 # icons/xros.xcassets holds its three-layer solid image stack (back, middle, front; the system masks it
-# to a circle), rendered from the same layers. The device app isn't an Xcode
+# to a circle), rendered from the same layers. tvOS has none either: icons/tvos.xcassets holds its brand
+# assets, the wide layered icon and the top shelf images (art/tvos-icons.swift renders them). The device app isn't an Xcode
 # target, so actool runs here; the Info.plist keys that name the icon are in sp_plist's @PLATFORM_KEYS@
 # (and ClientAssembly.Platform.platformKeys), as actool's partial Info.plist has them (on iOS both the
 # iPhone's CFBundleIcons and the iPad's CFBundleIcons~ipad; the files are the same with either device).
@@ -19,9 +20,11 @@ mkdir -p "$1"
 OUT=$(cd "$1" && pwd)
 cd "$(dirname "$0")"
 . ../../scripts/platform.sh
+_icon=AppIcon
 case $SP_PLATFORM in
   xros) _source=icons/xros.xcassets; _devices='--target-device vision' ;;
   ios) _source=icons/AppIcon.icon; _devices='--target-device iphone --target-device ipad' ;;
+  tvos) _source=icons/tvos.xcassets; _devices='--target-device tv'; _icon='Brand Assets' ;;
 esac
 # Absolute: actool hands the work to a helper that resolves a relative input against its own working
 # directory, not this one, then exits 0 with only a "Failed to read file attributes" notice. Quoted below:
@@ -32,7 +35,7 @@ trap 'rm -f "$PARTIAL"' EXIT
 # actool reports problems on stdout in its own plist and still exits 0 for most of them, so a warning or
 # error there fails the build rather than shipping an app without its icon.
 RESULT=$(xcrun actool "$_source" --compile "$OUT" --platform $SP_SDK \
-  --minimum-deployment-target $SP_MINOS $_devices --app-icon AppIcon \
+  --minimum-deployment-target $SP_MINOS $_devices --app-icon "$_icon" \
   --output-partial-info-plist "$PARTIAL" --output-format human-readable-text --warnings --errors) \
   || { echo "actool failed on $_source:" >&2; echo "$RESULT" >&2; exit 1; }
 if echo "$RESULT" | grep -qE '/\* com\.apple\.actool\.(document|errors|warnings)'; then

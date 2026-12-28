@@ -16,6 +16,6 @@ else files="$files SPKeyboard/SPKeyboard.toc SPKeyboard/SPKeyboard.lua"; fi
 for f in $files; do
   xcrun devicectl device copy to --device "$SP_DEVICE" --domain-type appDataContainer \
     --domain-identifier "$SP_BUNDLE_ID" --source "$f" \
-    --destination "Documents/$SP_FLAVOR_DIR/Interface/AddOns/$f" >/dev/null
+    --destination "${SP_DATA_ROOT}Documents/$SP_FLAVOR_DIR/Interface/AddOns/$f" >/dev/null
   echo "copied $f"
 done

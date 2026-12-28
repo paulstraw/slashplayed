@@ -1,20 +1,24 @@
 import Foundation
 
 /// A device the client runs on (a Vision Pro, an M1-or-later iPad or the A17 Pro iPad mini, or an
-/// iPhone 15 Pro or later), and the client app's data container
+/// iPhone 15 Pro or later, or the 2026 Apple TV 4K), and the client app's data container
 /// on it, through `xcrun devicectl`. The devices are the ones paired with this Mac (Device.paired). Each
 /// has its own platform (scripts/platform.sh's SP_PLATFORM), build (Paths.clientDir) and the games
 /// (flavors) the user chose to hold on it (File > Games on).
 struct Device: Identifiable, Hashable {
     /// The raw value is cached (Device.cached). The iPad and the iPhone share the ios platform and build.
-    enum Kind: String { case headset, iPad, iPhone }
+    enum Kind: String {
+        case headset, iPad, iPhone, appleTV = "Apple TV"
+        /// Whether it can be plugged in to the Mac (Pairing, USBLink): not the headset, nor any Apple TV 4K.
+        var hasUSB: Bool { self == .iPad || self == .iPhone }
+    }
 
     let name: String
     let udid: String
     let kind: Kind
 
     /// Stands in until a device is paired: actions stop at once with Pipeline's "pair one" message.
-    static let none = Device(name: "iPad, iPhone, or Vision Pro", udid: "", kind: .headset)
+    static let none = Device(name: "iPad, iPhone, Vision Pro, or Apple TV", udid: "", kind: .headset)
 
     /// The device app's bundle ID, from the user's team (Signing.bundleID). Pipeline picks the team before
     /// any action, so it's set by the time anything here runs.
@@ -24,9 +28,20 @@ struct Device: Identifiable, Hashable {
     var id: String { udid }
 
     /// scripts/platform.sh's SP_PLATFORM (also the name of its bundled resources' and build's dirs).
-    var platform: String { kind == .headset ? "xros" : "ios" }
+    var platform: String {
+        switch kind {
+        case .headset: "xros"
+        case .iPad, .iPhone: "ios"
+        case .appleTV: "tvos"
+        }
+    }
 
-    /// "headset", "iPad" or "iPhone", for the window's wording ("Copy game files to the headset").
+    /// Where the app keeps its Documents/ and Library/ in its data container, with a slash after it: at the
+    /// container's root, but on an Apple TV in Library/Caches/Slashplayed, since tvOS lets an app write only to
+    /// its caches (shims/sphome.h's SP_DATA_ROOT; keep the two in step). Every path the companion names is in it.
+    var dataRoot: String { kind == .appleTV ? "Library/Caches/Slashplayed/" : "" }
+
+    /// "headset", "iPad", "iPhone", or "Apple TV", for the window's wording ("Copy game files to the headset").
     var noun: String { kind == .headset ? "headset" : kind.rawValue }
 
     /// The SF Symbol onboarding shows for the device.
@@ -35,6 +50,7 @@ struct Device: Identifiable, Hashable {
         case .headset: "visionpro"
         case .iPad: "ipad"
         case .iPhone: "iphone"
+        case .appleTV: "appletv"
         }
     }
 
@@ -45,6 +61,7 @@ struct Device: Identifiable, Hashable {
         case .headset: true
         case .iPad: Self.isSupportedIPad(model: model)
         case .iPhone: Self.isSupportedIPhone(model: model)
+        case .appleTV: Self.isSupportedAppleTV(model: model)
         }
     }
 
@@ -53,6 +70,7 @@ struct Device: Identifiable, Hashable {
     /// client uses (the A12X and A12Z iPad Pros): apps/client/devices.plist. apps/companion-rs words it the same.
     func unsupportedReason(model: String?) -> String? {
         guard !isSupported(model: model) else { return nil }
+        if kind == .appleTV { return "Not supported: Slashplayed needs the 2026 Apple TV 4K." }
         return kind == .iPhone ? "Not supported: Slashplayed needs an iPhone 13 Pro, an iPhone 14, or later."
             : "Not supported: Slashplayed needs an iPad with an M1 chip or later, the iPad (A16), or the A17 Pro iPad mini."
     }
@@ -334,7 +352,8 @@ struct Device: Identifiable, Hashable {
     /// What a devicectl call (`what`: "the install", "a copy", "the launch") says when the connection
     /// dropped every time it was tried, instead of devicectl's dump.
     func connectionDroppedProblem(during what: String) -> Signing.Problem {
-        let keep = kind == .headset ? "Keep it nearby and awake" : "Keep it nearby and unlocked, or connect it with a USB cable"
+        let keep = kind == .headset ? "Keep it nearby and awake"
+            : kind == .appleTV ? "Check that it's awake and on the same network as this Mac" : "Keep it nearby and unlocked, or connect it with a USB cable"
         return Signing.Problem(title: "Lost the connection to the \(noun)",
                                message: "The connection to the \(noun) dropped during \(what). \(keep), then press Play again.")
     }
@@ -439,7 +458,7 @@ struct Device: Identifiable, Hashable {
         return connectionDropped(text: text) ? .dropped : .unknown
     }
 
-    /// The paired devices the client can run on (Vision Pros, iPads and iPhones, not simulators), headsets
+    /// The paired devices the client can run on (Vision Pros, iPads, iPhones, and Apple TVs, not simulators), headsets
     /// first, and which of them CoreDevice can reach now. Unworn on a desk all day, the headset stays
     /// reachable (files copy, apps install) though apps don't launch; an iPad or iPhone while on USB. And
     /// each one's model (productType, iPhone17,1), by UDID, for the cable line (USBLink.supportsUSB3). Nil if
@@ -456,6 +475,7 @@ struct Device: Identifiable, Hashable {
             case ("visionOS", _): kind = .headset
             case ("iOS", "iPad"): kind = .iPad
             case ("iOS", "iPhone"): kind = .iPhone
+            case ("tvOS", _): kind = .appleTV
             default: continue
             }
             guard let udid = hardware["udid"] as? String, hardware["reality"] as? String != "simulated",
@@ -497,7 +517,7 @@ struct Device: Identifiable, Hashable {
     /// reads too. A missing or malformed one is a build mistake, so it stops here.
     private struct Rules: Decodable {
         struct Kind: Decodable { let from: Int, except: [String], also: [String] }
-        let iPhone: Kind, iPad: Kind, sixGB: [String]
+        let iPhone: Kind, iPad: Kind, appleTV: Kind, sixGB: [String]
     }
 
     private static let rules: Rules = {
@@ -520,6 +540,10 @@ struct Device: Identifiable, Hashable {
     /// Whether an iPhone model (productType) can run the client (devices.plist): the iPhone 13 Pro, the
     /// iPhone 14, and later. True for an unknown model, as isSupportedIPad.
     static func isSupportedIPhone(model: String?) -> Bool { supports(rules.iPhone, prefix: "iPhone", model: model) }
+
+    /// Whether an Apple TV model (productType) can run the client (devices.plist): the 2026 Apple TV 4K and
+    /// later. True for an unknown model, as isSupportedIPad.
+    static func isSupportedAppleTV(model: String?) -> Bool { supports(rules.appleTV, prefix: "AppleTV", model: model) }
 
     /// The 6 GB models (devices.plist's sixGB), which play the Classic games and not Retail or Forever
     /// (blockedFlavors).
@@ -554,13 +578,16 @@ struct Device: Identifiable, Hashable {
         }
     }
 
+    /// A path in `domain` as devicectl takes it: the app's are under the device's dataRoot.
+    private func path(_ path: String, in domain: Domain) -> String { domain == .app ? dataRoot + path : path }
+
     /// Copies a Mac file into the app's data container, at `destination` (e.g. Library/x.plist).
     func copy(_ source: URL, to destination: String) async throws {
         try await retryingDrops(during: "a copy to the \(noun)") {
             try await Self.retrying {
                 try await inContainer(.app) {
                     try await Shell.run(Self.xcrun, ["devicectl", "device", "copy", "to", "--device", udid] + Domain.app.args +
-                                        ["--source", source.path, "--destination", destination])
+                                        ["--source", source.path, "--destination", path(destination, in: .app)])
                 }
             }
         }
@@ -571,7 +598,7 @@ struct Device: Identifiable, Hashable {
         try await retryingDrops(during: "a copy from the \(noun)") {
             try await inContainer(domain) {
                 try await Shell.run(Self.xcrun, ["devicectl", "device", "copy", "from", "--device", udid] + domain.args +
-                                    ["--source", source, "--destination", destination.path])
+                                    ["--source", path(source, in: domain), "--destination", destination.path])
             }
         }
     }
@@ -579,11 +606,13 @@ struct Device: Identifiable, Hashable {
     /// The files under `subdirectory` of the app's data container (Documents, Library), or of `domain`
     /// (nil: all of it), by path relative to it.
     func files(in subdirectory: String?, recursive: Bool, domain: Domain = .app) async throws -> [String: (size: Int64, date: Date)] {
+        // Without a subdirectory, the app's own root: its data root's folder (no slash after it).
+        let root = subdirectory.map { path($0, in: domain) } ?? (domain == .app && !dataRoot.isEmpty ? String(dataRoot.dropLast()) : nil)
         let result = try await retryingDrops(during: "a file listing") {
             try await Self.retrying {
                 try await inContainer(domain) {
                     try await Self.json(["device", "info", "files", "--device", udid] + domain.args +
-                                        (subdirectory.map { ["--subdirectory", $0] } ?? []) + (recursive ? ["--recurse"] : []))
+                                        (root.map { ["--subdirectory", $0] } ?? []) + (recursive ? ["--recurse"] : []))
                 }
             }
         }

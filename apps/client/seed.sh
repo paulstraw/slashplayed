@@ -24,7 +24,7 @@ BUNDLE_ID=$SP_BUNDLE_ID
 
 copy() {
   xcrun devicectl device copy to --device "$SP_DEVICE" --domain-type appDataContainer \
-    --domain-identifier $BUNDLE_ID --source "$1" --destination "$2" >/dev/null
+    --domain-identifier $BUNDLE_ID --source "$1" --destination "$SP_DATA_ROOT$2" >/dev/null
   echo "copied $1 -> $2"
 }
 
@@ -46,7 +46,7 @@ fi
 copy "$INSTALL/.build.info" Documents/.build.info
 copy "$INSTALL/$F/.flavor.info" Documents/$F/.flavor.info
 xcrun devicectl device info files --device "$SP_DEVICE" --domain-type appDataContainer \
-  --domain-identifier $BUNDLE_ID --subdirectory Documents --recurse --json-output $OUT/files.json >/dev/null
+  --domain-identifier $BUNDLE_ID --subdirectory "${SP_DATA_ROOT}Documents" --recurse --json-output $OUT/files.json >/dev/null
 if python3 -c 'import json,sys
 sys.exit(not any(f["relativePath"] == sys.argv[2] + "/WTF/Config.wtf" for f in json.load(open(sys.argv[1]))["result"]["files"]))' \
   $OUT/files.json $F; then
@@ -56,7 +56,7 @@ else
   copy $OUT/Config.wtf Documents/$F/WTF/Config.wtf
 fi
 xcrun devicectl device info files --device "$SP_DEVICE" --domain-type appDataContainer \
-  --domain-identifier $BUNDLE_ID --subdirectory Library --json-output $OUT/library.json >/dev/null
+  --domain-identifier $BUNDLE_ID --subdirectory "${SP_DATA_ROOT}Library" --json-output $OUT/library.json >/dev/null
 if python3 -c 'import json,sys
 sys.exit(not any(f["relativePath"] == "spidentity" for f in json.load(open(sys.argv[1]))["result"]["files"]))' \
   $OUT/library.json; then

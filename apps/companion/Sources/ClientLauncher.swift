@@ -173,6 +173,8 @@ final class ClientLauncher {
                         throw Failure("The client didn't start on the headset. If the headset was taken off, put it on, then press Retry Launch.\(why)")
                     case .iPad, .iPhone:
                         throw Failure("The client didn't start on the \(device.noun). Unlock it, then press Retry Launch.\(why)")
+                    case .appleTV:
+                        throw Failure("The client didn't start on the Apple TV. Wake it, then press Retry Launch.\(why)")
                     }
                 }
                 if Date() > deadline {
@@ -185,6 +187,8 @@ final class ClientLauncher {
                             throw Failure("The client didn't start because the headset is locked. Put it on, then press Retry Launch.")
                         case .iPad, .iPhone:
                             throw Failure("The client didn't start because the \(device.noun) is locked. Unlock it, then press Retry Launch.")
+                        case .appleTV:
+                            throw Failure("The client didn't start because the Apple TV is asleep. Wake it, then press Retry Launch.")
                         }
                     }
                     throw Failure("The client's code wasn't prepared within \(Int(Self.prepareTimeout)) s. The log has its last messages (~/Library/Logs/Slashplayed/console.txt).")

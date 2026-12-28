@@ -48,7 +48,7 @@ struct USBLink: Equatable {
     static func supportsUSB3(kind: Device.Kind, model: String?) -> Bool {
         guard let model else { return false }
         switch kind {
-        case .headset:
+        case .headset, .appleTV:
             return false
         case .iPad:
             return model.hasPrefix("iPad") && Device.isSupportedIPad(model: model) && !["iPad15,7", "iPad15,8"].contains(model)

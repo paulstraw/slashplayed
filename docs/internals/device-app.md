@@ -1,6 +1,6 @@
 # The device app
 
-`Slashplayed.app` on the iPad, iPhone, or Vision Pro: the launcher, its start screen and Settings,
+`Slashplayed.app` on the iPad, iPhone, Vision Pro, or Apple TV: the launcher, its start screen and Settings,
 how it keeps itself signed, and how it updates and installs games itself.
 
 ## One app, every game
@@ -9,24 +9,29 @@ how it keeps itself signed, and how it updates and installs games itself.
 client](loading.md#loading-the-client-spguest)), and the app's main executable is a small launcher
 (`apps/client/launcher.m`) that:
 
-1. tidies up: deletes the game files the companion listed in `Library/spdelete.txt` (devicectl can't
+1. finds its folder: `Documents/`, `Library/`, and `tmp/` as these pages name them are in the app's container,
+   except on an Apple TV. Apple's guide says tvOS lets an app write only to `Library/Caches` and `tmp`, so there
+   the same layout is in `Library/Caches/Slashplayed/`. `shims/sphome.h` (`sp_home`) names it for the launcher
+   and the shims, `Device.dataRoot` for the companion, and `SP_DATA_ROOT` (`scripts/platform.sh`) for the
+   scripts; `AppleTVTests` holds them to one path. tvOS may empty `Library/Caches` while the app isn't running;
+2. tidies up: deletes the game files the companion listed in `Library/spdelete.txt` (devicectl can't
    delete files), writes the device's free space to `Library/spfree.txt` (with and without the space iOS
    can clear; lockdown, all the Mac can read, gives only the second, so the companion adds the difference
    to lockdown's figure, `FreeSpace.now`), and retires a `Library/spgames` file spguest can't load
    ([spguest](loading.md#loading-the-client-spguest));
-2. on iPadOS, brings up UIKit and waits for an active scene first (see [iPad](shims.md#ipad));
-3. picks the game: the one the companion's Play or `run.sh` names (`SP_LAUNCH_FLAVOR`), else the one
+3. on every device but the headset, brings up UIKit and waits for an active scene first (see [iPad](shims.md#ipad));
+4. picks the game: the one the companion's Play or `run.sh` names (`SP_LAUNCH_FLAVOR`), else the one
    tapped on the start screen ([below](#the-start-screen-and-settings)). The names, their order, and
    Battle.net's arguments for each come from `apps/client/flavors.plist`, which `scripts/flavor.sh` and
    the companion read too. A game with no client is installed first, and one with game data but no client
    gets its data's own build ([Installing a game on the device](#installing-a-game-on-the-device));
-4. seeds the game's `Config.wtf` (below);
-5. logs the client's build against the game data's and runs the patch check ([Updating on the
+5. seeds the game's `Config.wtf` (below);
+6. logs the client's build against the game data's and runs the patch check ([Updating on the
    device](#updating-on-the-device)); then, before the sign-in, checks that the client can be loaded (the
    preflight, [spguest](loading.md#loading-the-client-spguest)) and refuses to load the game over a copy
    of game files that stopped partway (`Library/spcopying.txt`, see [Game data on the
    device](companion.md#game-data-on-the-device));
-6. puts up the loading screen (below), tells the libSystem shim which game folder is the install root,
+7. puts up the loading screen (below), tells the libSystem shim which game folder is the install root,
    and loads the client with spguest, which calls its `main`.
 
 **`Config.wtf`.** The launcher writes only settings that are missing or that it owns, so none of this
@@ -347,7 +352,7 @@ The device app carries the addons, `addons/SPMovie/`, `addons/SPHover/`, and `ad
 `.toc` and `.lua` as `addon/` has them; `apps/client/build.sh` and the companion's `ClientAssembly` both
 bundle them, on both platforms). Before each start, once the game is picked, the launcher puts them in
 the game's `Interface/AddOns/` (`sp_addons_place` in `spcdn.m`): SPMovie on every device, SPHover on the
-headset only (the iPad and iPhone have a real pointer), SPKeyboard on the iPad and iPhone only (the
+headset only (the iPad and iPhone have a real pointer), SPKeyboard everywhere else (the
 on-screen keyboard), each file written when the game's copy is missing or its bytes differ. Each TOC
 lists every flavor's Interface number, so one copy suits each game. A changed addon reaches a device with
 the rebuild the companion's resources digest asks for (`ClientBuild`).

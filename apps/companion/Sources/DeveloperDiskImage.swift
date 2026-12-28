@@ -22,9 +22,13 @@ enum DeveloperDiskImage {
         let version: String
     }
 
-    /// The image for a device platform (xros, ios) in Xcode's install.
+    /// The image for a device platform (xros, ios, tvos) in Xcode's install.
     static func local(platform: String) throws -> Image {
-        let (dir, name) = platform == "xros" ? ("xrOS_DDI", "visionOS") : ("iOS_DDI", "iOS")
+        let (dir, name) = switch platform {
+        case "xros": ("xrOS_DDI", "visionOS")
+        case "tvos": ("tvOS_DDI", "tvOS")
+        default: ("iOS_DDI", "iOS")
+        }
         let source = URL(fileURLWithPath: "/Library/Developer/DeveloperDiskImages/\(dir)")
         guard let version = NSDictionary(contentsOf: source.appending(path: "version.plist")),
               let manifest = NSDictionary(contentsOf: source.appending(path: "Restore/BuildManifest.plist")) as? [String: Any] else {

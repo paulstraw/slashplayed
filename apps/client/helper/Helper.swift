@@ -1,12 +1,13 @@
 // SPJitHelper.appex: the on-device JIT helper the device app bundles, a classic app extension (PlugIns/,
-// NSExtensionPointIdentifier com.apple.ar.viewer), which the app's launcher starts by bundle ID with
+// NSExtensionPointIdentifier com.apple.ar.viewer, or com.apple.services on tvOS), which the app's launcher starts by bundle ID with
 // NSExtension's private request calls (apps/client/spjit.m; research/jittest/helper_host.swift in the
 // experiments, which build this same source). A process can't service its own debugger stops, so this is
 // the second process: attached to the app, it services the app's brk #0xf00d requests.
 //
 // Classic, not ExtensionKit: visionOS's installd refuses an extension on an extension point the app
 // defines ("does not specify an Apple extension point"), so the helper claims Apple's AR viewer point, as
-// LiveContainer's LiveProcess does. Nothing else ever starts it: its activation rule is FALSEPREDICATE.
+// LiveContainer's LiveProcess does. tvOS has no such point, so there it's com.apple.services, the plain one for
+// an extension with no screen (scripts/platform.sh's SP_HELPER_POINT). Nothing else ever starts it: its activation rule is FALSEPREDICATE.
 //
 // One request, one reply, both as the item's userInfo; each request is a new helper process. "op" picks
 // the work:

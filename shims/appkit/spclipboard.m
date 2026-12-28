@@ -30,6 +30,40 @@ static void sp_clipboard_say(const char *what) {
     if (!atomic_flag_test_and_set(&once)) sp_clipboard_say(what); \
 } while (0)
 
+#if TARGET_OS_TV
+// tvOS has no clipboard: this one is the app's own, so a copy in the game pastes in the game.
+@interface SPPasteboard : NSObject
+@property (nonatomic, copy) NSString *string;
+@property (nonatomic, copy) NSArray *items;
+@property (nonatomic, readonly) NSInteger changeCount;
+@property (nonatomic, readonly) BOOL hasStrings;
+@end
+@implementation SPPasteboard
+- (void)setString:(NSString *)string {
+    _string = [string copy];
+    _changeCount++;
+}
+- (void)setItems:(NSArray *)items {  // only ever emptied
+    self.string = nil;
+}
+- (NSArray *)items {
+    return @[];
+}
+- (BOOL)hasStrings {
+    return _string.length > 0;
+}
+@end
+static SPPasteboard *sp_pasteboard(void) {
+    static SPPasteboard *pb;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ pb = [[SPPasteboard alloc] init]; });
+    return pb;
+}
+#define SP_PASTEBOARD sp_pasteboard()
+#else
+#define SP_PASTEBOARD UIPasteboard.generalPasteboard
+#endif
+
 // The touch edit menu's Paste (spevent.m's paste:) is a paste the person started through the system, so
 // its read doesn't prompt. The text is kept for the Cmd+V that paste: posts, which the game answers by
 // reading here, and for any later read of the same copy (changeCount unchanged), which would otherwise
@@ -37,25 +71,27 @@ static void sp_clipboard_say(const char *what) {
 static NSString *sp_pb_kept;
 static NSInteger sp_pb_kept_count;
 
+#if !TARGET_OS_TV
 static void sp_clipboard_keep_paste(void) {
-    UIPasteboard *pb = UIPasteboard.generalPasteboard;
+    __auto_type pb = SP_PASTEBOARD;
     sp_pb_kept = pb.string;
     sp_pb_kept_count = pb.changeCount;
     SP_CLIPBOARD_ONCE("the edit menu's Paste read the clipboard");
 }
+#endif
 
 // Which way each read goes is logged (reads come once per paste, not per frame): the edit menu's text, or
 // the clipboard itself because nothing was kept or the copy changed since.
 static NSString *sp_pb_read(void) {
     static int logged;
-    BOOL kept = sp_pb_kept && UIPasteboard.generalPasteboard.changeCount == sp_pb_kept_count;
+    BOOL kept = sp_pb_kept && SP_PASTEBOARD.changeCount == sp_pb_kept_count;
     if (logged++ < 20)
         sp_clipboard_say(kept ? "the game read the edit menu's paste"
                          : sp_pb_kept ? "the game read the clipboard (a new copy since the edit menu's paste)"
                                       : "the game read the clipboard");
     if (kept) return sp_pb_kept;
     sp_pb_kept = nil;
-    return UIPasteboard.generalPasteboard.string;
+    return SP_PASTEBOARD.string;
 }
 
 static BOOL sp_pb_is_text(id type) {
@@ -72,21 +108,21 @@ static BOOL sp_pb_is_text(id type) {
     return pb;
 }
 - (NSInteger)changeCount {
-    return UIPasteboard.generalPasteboard.changeCount;
+    return SP_PASTEBOARD.changeCount;
 }
 - (NSInteger)clearContents {
-    UIPasteboard.generalPasteboard.items = @[];
-    return UIPasteboard.generalPasteboard.changeCount;
+    SP_PASTEBOARD.items = @[];
+    return SP_PASTEBOARD.changeCount;
 }
 // The older way to start a copy: setString:forType: follows, so nothing is cleared here.
 - (NSInteger)declareTypes:(NSArray *)types owner:(id)owner {
-    return UIPasteboard.generalPasteboard.changeCount;
+    return SP_PASTEBOARD.changeCount;
 }
 - (NSArray *)types {
-    return UIPasteboard.generalPasteboard.hasStrings ? @[ sp_NSPasteboardTypeString ] : @[];
+    return SP_PASTEBOARD.hasStrings ? @[ sp_NSPasteboardTypeString ] : @[];
 }
 - (NSString *)availableTypeFromArray:(NSArray *)types {
-    if (!UIPasteboard.generalPasteboard.hasStrings) return nil;
+    if (!SP_PASTEBOARD.hasStrings) return nil;
     for (id type in types)
         if (sp_pb_is_text(type)) return type;
     return nil;
@@ -100,14 +136,14 @@ static BOOL sp_pb_is_text(id type) {
 - (BOOL)setString:(NSString *)string forType:(NSString *)type {
     if (!sp_pb_is_text(type) || ![string isKindOfClass:NSString.class]) return NO;
     SP_CLIPBOARD_ONCE("the game wrote the clipboard (setString:forType:)");
-    UIPasteboard.generalPasteboard.string = string;
+    SP_PASTEBOARD.string = string;
     return YES;
 }
 - (BOOL)setData:(NSData *)data forType:(NSString *)type {
     NSString *s = sp_pb_is_text(type) && data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
     if (!s) return NO;
     SP_CLIPBOARD_ONCE("the game wrote the clipboard (setData:forType:)");
-    UIPasteboard.generalPasteboard.string = s;
+    SP_PASTEBOARD.string = s;
     return YES;
 }
 @end

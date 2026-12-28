@@ -1,5 +1,5 @@
 # The third-party notices (and the font they cover) the built companion ships, one per line:
-#   <kind> <name in the app> <its source, from the repo root; {platform} is xros or ios>
+#   <kind> <name in the app> <its source, from the repo root; {platform} is xros, ios, or tvos>
 # Kinds: license (each platform's <platform>/licenses/, the device app's), font (each platform's <platform>/,
 # the start screen's face), acknowledgement (Contents/Resources/Acknowledgements/, the About panel's).
 # One list read by both sides, so they can't drift: bundle-resources.sh checks its own output against it
@@ -15,6 +15,8 @@ acknowledgement idevice.txt work/idevice/macos/licenses/idevice.txt
 acknowledgement rust-std.html work/idevice/macos/licenses/rust-std.html
 acknowledgement idevice-ios.txt work/idevice/ios/licenses/idevice.txt
 acknowledgement idevice-visionos.txt work/idevice/xros/licenses/idevice.txt
+acknowledgement idevice-tvos.txt work/idevice/tvos/licenses/idevice.txt
 acknowledgement spapple-ios.txt work/spapple/ios/licenses/spapple.txt
 acknowledgement spapple-visionos.txt work/spapple/xros/licenses/spapple.txt
+acknowledgement spapple-tvos.txt work/spapple/tvos/licenses/spapple.txt
 acknowledgement goodmountain.txt work/fonts/LICENSE.md

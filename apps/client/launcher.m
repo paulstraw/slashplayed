@@ -46,6 +46,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #import <Security/Security.h>
+#import "../../shims/sphome.h"  // sp_home_directory
 #import "spaddons.h"  // sp_addons_background, sp_addons_hold
 #import "spcdn.h"  // sp_table_row, sp_build_info_for_image, sp_flavor_info, sp_slice_retire
 
@@ -69,7 +70,7 @@ void sp_profiles_warn(void (^*pump)(double));  // spapple.m
 // only lists this app's profiles. (Renewing from Apple is sp_profiles_renew, every launch: SP_RENEW=now.)
 static NSString *profiles_drill(void (^pump)(double)) {
     NSMutableArray<NSData *> *install = [NSMutableArray array];
-    NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/spprofiles"];
+    NSString *dir = [sp_home_directory() stringByAppendingPathComponent:@"Documents/spprofiles"];
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]) {
         if (![name.pathExtension isEqual:@"mobileprovision"]) continue;
         NSData *d = [NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:name]];
@@ -142,7 +143,7 @@ void (^sp_launch_uikit(void))(double) {
 
 // One container-relative path per line. Only paths in Documents/Data/ are deleted.
 static void delete_listed(void) {
-    NSString *home = NSHomeDirectory();
+    NSString *home = sp_home_directory();
     NSString *list = [home stringByAppendingPathComponent:@"Library/spdelete.txt"];
     NSString *text = [NSString stringWithContentsOfFile:list encoding:NSUTF8StringEncoding error:nil];
     if (!text) return;
@@ -171,7 +172,7 @@ static void delete_listed(void) {
 // between has every game quit about 3 s in as "damaged" (the iPhone, 2026-10-29); the next Play finishes
 // it. A marker saying the copy finished is deleted. nil: the game data is whole.
 static NSString *copy_unfinished(void) {
-    NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/spcopying.txt"];
+    NSString *path = [sp_home_directory() stringByAppendingPathComponent:@"Library/spcopying.txt"];
     NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
     if (!text) return nil;
     if (![text isEqual:@"copying\n"]) {
@@ -189,14 +190,19 @@ static NSString *copy_unfinished(void) {
 // start, a line each. The companion adds their difference to lockdown's figure to show Settings' figure now
 // (Device.freeSpaceNow): lockdown alone read 610 GB on an iPhone whose Settings said 805 GB (rc9 run).
 static void write_free_space(void) {
-    NSURL *home = [NSURL fileURLWithPath:NSHomeDirectory()];
-    NSDictionary *values = [home resourceValuesForKeys:@[NSURLVolumeAvailableCapacityForImportantUsageKey,
-                                                         NSURLVolumeAvailableCapacityKey] error:nil];
-    NSNumber *free = values[NSURLVolumeAvailableCapacityForImportantUsageKey];
+    NSURL *home = [NSURL fileURLWithPath:sp_home_directory()];
+    // tvOS has only the second.
+#if TARGET_OS_TV
+    NSURLResourceKey important = NSURLVolumeAvailableCapacityKey;
+#else
+    NSURLResourceKey important = NSURLVolumeAvailableCapacityForImportantUsageKey;
+#endif
+    NSDictionary *values = [home resourceValuesForKeys:@[important, NSURLVolumeAvailableCapacityKey] error:nil];
+    NSNumber *free = values[important];
     NSNumber *outright = values[NSURLVolumeAvailableCapacityKey];
     if (!free) return;
     NSString *text = outright ? [NSString stringWithFormat:@"%@\n%@\n", free, outright] : free.stringValue;
-    NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/spfree.txt"];
+    NSString *path = [sp_home_directory() stringByAppendingPathComponent:@"Library/spfree.txt"];
     [text writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
     say([NSString stringWithFormat:@"%.1f GB free (%.1f GB without what iOS can clear)", free.doubleValue / 1e9,
                                    outright.doubleValue / 1e9]);
@@ -207,7 +213,7 @@ static void write_free_space(void) {
 // The names it set, empty for none; nil if it couldn't write the file. (The region's three are
 // sp_config_with_region's: game_region.)
 static NSArray<NSString *> *config_seed(NSString *flavor, NSArray<NSArray<NSString *> *> *cvars) {
-    NSString *wtf = [NSHomeDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"Documents/_%@_/WTF", flavor]];
+    NSString *wtf = [sp_home_directory() stringByAppendingPathComponent:[NSString stringWithFormat:@"Documents/_%@_/WTF", flavor]];
     NSString *config = [wtf stringByAppendingPathComponent:@"Config.wtf"];
     NSString *text = [NSString stringWithContentsOfFile:config encoding:NSUTF8StringEncoding error:nil] ?: @"";
     NSMutableArray<NSString *> *added = [NSMutableArray array];
@@ -239,7 +245,7 @@ static void default_render_scale(NSString *flavor) {
         return;
     }
     if (backing() < 2) return;  // the shim logs which (its first read)
-    NSString *home = NSHomeDirectory();
+    NSString *home = sp_home_directory();
     NSString *mark = [home stringByAppendingPathComponent:[@"Library/sprenderscale-" stringByAppendingString:flavor]];
     if ([NSFileManager.defaultManager fileExistsAtPath:mark]) return;
     NSString *wtf = [home stringByAppendingPathComponent:[NSString stringWithFormat:@"Documents/_%@_/WTF", flavor]];
@@ -256,6 +262,25 @@ static void default_render_scale(NSString *flavor) {
         say(@"set the game's render scale to 50% (first run on this iPhone)");
     }
     [@"" writeToFile:mark atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
+// An Apple TV is played with a controller first, and a game whose GamePadEnable is off by default ignores one
+// until it's turned on, which takes a mouse or a chat box to reach. (Forever's is on: it reads one from its first
+// launch, and drops the line, as any at its default.) On from the first launch, then, once per flavor: where off
+// is the default, turning it off drops the line too, and only the marker (Library/spgamepad-<flavor>) tells
+// that from a first launch.
+static void default_gamepad(NSString *flavor) {
+#if TARGET_OS_TV
+    NSString *mark = [sp_home_directory() stringByAppendingPathComponent:[@"Library/spgamepad-" stringByAppendingString:flavor]];
+    if ([NSFileManager.defaultManager fileExistsAtPath:mark]) return;
+    NSArray<NSString *> *added = config_seed(flavor, @[@[@"GamePadEnable", @"1"]]);
+    if (!added) {
+        say(@"couldn't turn on the game's controller support");
+        return;
+    }
+    if (added.count) say(@"turned on the game's controller support (its first launch on this Apple TV)");
+    [@"" writeToFile:mark atomically:YES encoding:NSUTF8StringEncoding error:nil];
+#endif
 }
 
 // The intro movie is marked as seen on a game's first launch on the device (no playIntroMovie in its
@@ -291,7 +316,7 @@ static void skip_intro(NSString *flavor) {
 // them all) had none, and nothing put it back. Written only when it isn't already this.
 static void flavor_info(NSString *flavor) {
     NSString *product = flavor_entry(flavor)[@"product"], *text = sp_flavor_info(product);
-    NSString *folder = [NSHomeDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"Documents/_%@_", flavor]];
+    NSString *folder = [sp_home_directory() stringByAppendingPathComponent:[NSString stringWithFormat:@"Documents/_%@_", flavor]];
     NSString *info = [folder stringByAppendingPathComponent:@".flavor.info"];
     if ([[NSString stringWithContentsOfFile:info encoding:NSUTF8StringEncoding error:nil] isEqual:text]) return;
     BOOL had = [NSFileManager.defaultManager fileExistsAtPath:info];
@@ -309,7 +334,7 @@ static NSDictionary<NSString *, NSString *> *build_info_row(NSString *path, NSSt
 
 // ---- the region a game plays in (issues #34 and #132; spcdn.h says how it's decided)
 
-static NSString *home_path(NSString *relative) { return [NSHomeDirectory() stringByAppendingPathComponent:relative]; }
+static NSString *home_path(NSString *relative) { return [sp_home_directory() stringByAppendingPathComponent:relative]; }
 
 static NSString *read_text(NSString *path) {
     return [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
@@ -481,7 +506,7 @@ static NSDictionary<NSString *, NSString *> *image_build(NSString *image, NSStri
         return nil;
     }
     NSDictionary<NSString *, NSString *> *data = build_info_row(
-        [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/.build.info"], product);
+        [sp_home_directory() stringByAppendingPathComponent:@"Documents/.build.info"], product);
     if (!data)
         say([NSString stringWithFormat:@"build: image %@ %@; the game data's .build.info has no %@ row",
                                        product, stamp[@"Version"], product]);
@@ -504,7 +529,7 @@ static NSDictionary<NSString *, NSString *> *image_build(NSString *image, NSStri
 static void build_info_for_image(NSString *flavor, NSString *image, NSDictionary<NSString *, NSString *> *stamp,
                                  NSDictionary<NSString *, NSString *> *choice) {
     NSString *product = flavor_entry(flavor)[@"product"], *dir = image.stringByDeletingLastPathComponent;
-    NSString *info = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/.build.info"], *why = nil;
+    NSString *info = [sp_home_directory() stringByAppendingPathComponent:@"Documents/.build.info"], *why = nil;
     NSDictionary<NSString *, NSString *> *region = @{@"Branch": choice[@"Region"], @"Tags": choice[@"Tags"]};
     NSString *text = sp_build_info_for_image(
         [NSString stringWithContentsOfFile:info encoding:NSUTF8StringEncoding error:nil], product,
@@ -594,14 +619,15 @@ NSDictionary<NSString *, NSString *> *sp_game_build(NSString *flavor, NSString *
 BOOL sp_game_has_image(NSString *flavor) { return client_build(flavor) || data_build(flavor); }
 
 // The Settings sheet's Reset Game Settings (spstart.m): deletes the game's WTF/Config.wtf (its graphics, sound,
-// and other settings) and its render scale's first-run marker, so the next start seeds both as on a first
-// launch (default_render_scale, skip_intro). WTF/Account/ (keybindings, macros, addons' SavedVariables) is
+// and other settings) and the first-run markers of its render scale and controller support, so the next start
+// seeds them as on a first launch (default_render_scale, default_gamepad, skip_intro). WTF/Account/ (keybindings, macros, addons' SavedVariables) is
 // kept. A line for the log.
 NSString *sp_game_reset(NSString *flavor) {
-    NSString *home = NSHomeDirectory();
+    NSString *home = sp_home_directory();
     NSArray<NSString *> *paths = @[
         [home stringByAppendingPathComponent:[NSString stringWithFormat:@"Documents/_%@_/WTF/Config.wtf", flavor]],
         [home stringByAppendingPathComponent:[@"Library/sprenderscale-" stringByAppendingString:flavor]],
+        [home stringByAppendingPathComponent:[@"Library/spgamepad-" stringByAppendingString:flavor]],
     ];
     NSMutableArray<NSString *> *deleted = [NSMutableArray array], *failed = [NSMutableArray array];
     for (NSString *path in paths) {
@@ -628,7 +654,7 @@ static NSArray<NSString *> *battle_net_arguments(NSString *flavor) {
 // login screen (docs/research.md). A relayed token isn't among them (it's Library/spnetbattle.plist), so
 // a replay carries no stale credential.
 static void launch_arguments(NSString *flavor, int *argc, char ***argv) {
-    NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:
+    NSString *path = [sp_home_directory() stringByAppendingPathComponent:
                       [@"Library/splaunch-args-" stringByAppendingString:flavor]];
     if (*argc > 1) {
         NSMutableArray<NSString *> *args = [NSMutableArray array];
@@ -745,7 +771,7 @@ int main(int argc, char **argv) {
     // The addons' check (spaddons.m), in the background while the start screen waits: a launch that names a
     // game has no start screen to wait on, so it doesn't run then.
     if (!NSProcessInfo.processInfo.environment[@"SP_LAUNCH_FLAVOR"].length) sp_addons_background(flavors);
-    NSString *saved = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/splaunch-flavor"];
+    NSString *saved = [sp_home_directory() stringByAppendingPathComponent:@"Library/splaunch-flavor"];
     NSString *flavor, *library;
     NSDictionary<NSString *, NSString *> *stamp;
     BOOL installed = NO;
@@ -788,14 +814,17 @@ int main(int argc, char **argv) {
     region_sync(flavor, choice);
     game_region(flavor, choice);
     default_render_scale(flavor);
+    default_gamepad(flavor);
     skip_intro(flavor);
     flavor_info(flavor);
     // The addons the app carries, into the game's folder before the client loads (sp_addons_place): SPMovie
-    // everywhere, SPHover on the headset, SPKeyboard on the iPad and iPhone. The device's own copy, so a game it installed has them too.
+    // everywhere, SPHover on the headset, SPKeyboard elsewhere. The device's own copy, so a game it installed
+    // has them too.
+    NSString *extra = TARGET_OS_VISION ? @"SPHover" : @"SPKeyboard";
     NSString *addons = nil;
     sp_addons_place([dir stringByAppendingPathComponent:@"addons"],
-                    [NSHomeDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"Documents/_%@_", flavor]],
-                    TARGET_OS_VISION, &addons);
+                    [sp_home_directory() stringByAppendingPathComponent:[NSString stringWithFormat:@"Documents/_%@_", flavor]],
+                    extra, &addons);
     say(addons);
     launch_arguments(flavor, &argc, &argv);
     // Whether a newer build is out than the client's (sppatch.m), and Update if the person wants it, which puts
@@ -815,7 +844,7 @@ int main(int argc, char **argv) {
     // now (launch_arguments). One left by a launch that stopped before the client loaded is the next
     // launch's too (Retry Launch counts on that), and then it's gone, so it outlives at most one launch.
     BOOL token = [NSFileManager.defaultManager fileExistsAtPath:
-                  [NSHomeDirectory() stringByAppendingPathComponent:@"Library/spnetbattle.plist"]];
+                  [sp_home_directory() stringByAppendingPathComponent:@"Library/spnetbattle.plist"]];
 
     setenv("SP_SYSTEM_FLAVOR", [NSString stringWithFormat:@"_%@_", flavor].UTF8String, 1);
     NSString *appkit = [dir stringByAppendingPathComponent:@"Frameworks/libspAppKit.dylib"];

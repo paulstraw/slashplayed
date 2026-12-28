@@ -428,7 +428,8 @@ final class Pipeline {
 
     /// Pair Again (and -pair): a new RemotePairing record for the app. An iPad or iPhone gets one made
     /// over USB (Pairing). The headset makes its own, so its record is cleared instead (an empty file:
-    /// devicectl can't delete), and its next launch shows the pairing screen (apps/client/sppair.m).
+    /// devicectl can't delete), and its next launch shows the pairing screen (apps/client/sppair.m). An Apple
+    /// TV gets one over the network, with the code it shows (ManualPairing).
     func pairDevice() {
         start([.device]) {
             try await self.waitForDevice()
@@ -450,7 +451,7 @@ final class Pipeline {
                          detail: "The next time Slashplayed opens on the headset, it asks to pair: open Settings > General > Remote Devices and type the code it shows. The old Slashplayed entry there can be removed; leave this Mac's.")
                 return
             }
-            self.set(.device, .active, title: "Pairing with \(self.device.name) over USB…")
+            self.showPairing(.device)
             do {
                 let size = try await Pairing.send(to: self.device)
                 self.appendLog("[companion] sent \(Pairing.devicePath) (\(size) bytes)")
@@ -459,7 +460,7 @@ final class Pipeline {
             } catch is Device.AppMissing {
                 // The record goes in the app's data container; Play installs the app and pairs as it does.
                 self.setAppMissing(true, on: self.device)
-                throw StepFailure(.device, "Press Play: it installs Slashplayed on the \(self.device.noun) and pairs it over USB.",
+                throw StepFailure(.device, "Press Play: it installs Slashplayed on the \(self.device.noun) and pairs it.",
                                   title: "Slashplayed isn't on the \(self.device.noun)")
             } catch {
                 // Not "<device> not found": waitForDevice found it, and over Wi-Fi the record just can't be made.
@@ -611,7 +612,7 @@ final class Pipeline {
                 throw StepFailure(.device, p.message, title: p.title)
             }
             guard self.device != .none else {
-                throw StepFailure(.device, "No device is paired with this Mac. Pair your iPad, iPhone, or Vision Pro in Xcode " +
+                throw StepFailure(.device, "No device is paired with this Mac. Pair your iPad, iPhone, Vision Pro, or Apple TV in Xcode " +
                                   "(Xcode > Open Developer Tool > Device Hub) with Developer Mode on.")
             }
             try await body()
@@ -752,12 +753,26 @@ final class Pipeline {
                 case .iPad, .iPhone:
                     set(step, .waitingOnUser, title: "Unlock the \(device.noun) to \(purpose)",
                         detail: "This can only happen while the \(device.noun) is unlocked. Setting Auto-Lock to Never (Settings > Display & Brightness) keeps it from locking during a long copy.")
+                case .appleTV:
+                    set(step, .waitingOnUser, title: "Wake the Apple TV to \(purpose)",
+                        detail: "This can only happen while the Apple TV is awake: press a button on its remote.")
                 }
             }
             try await Task.sleep(for: .seconds(2))
         }
         if waited { appendLog("[companion] the \(device.noun) is unlocked") }
         return waited
+    }
+
+    /// Says a pairing is being made (Pairing.send) on `step`: over USB nothing is asked, and on an Apple TV the
+    /// person has to open the page whose service it's made through, then type its code into the companion's alert.
+    private func showPairing(_ step: StepID) {
+        if device.kind == .appleTV {
+            set(step, .waitingOnUser, title: "Pair with \(device.name)",
+                detail: "On the Apple TV, open \(ManualPairing.page), and leave it open: it shows a code, which this Mac asks for. If it lists Slashplayed already, that entry can be removed; leave this Mac's.")
+        } else {
+            set(step, .active, title: "Pairing with \(device.name) over USB…")
+        }
     }
 
     /// How many lockState drops in a row waitForUnlock sits through: about 2 minutes at ~7 s a call.
@@ -1038,7 +1053,7 @@ final class Pipeline {
             // Missing, or emptied (a headset's Pair Again, or an iPad or iPhone whose launcher found it rejected).
             if device.kind != .headset,
                (try await device.files(in: "Library", recursive: false)[(Pairing.devicePath as NSString).lastPathComponent]?.size ?? 0) == 0 {
-                set(.install, .active, title: "Pairing with the \(device.noun) over USB…")
+                showPairing(.install)
                 let size = try await Pairing.send(to: device)
                 appendLog("[companion] sent \(Pairing.devicePath) (\(size) bytes)")
             }
@@ -1195,7 +1210,7 @@ final class Pipeline {
             // Progress within a file is estimated at the rate so far (until there's enough to go on, 27 MB/s
             // to the headset over Wi-Fi, 34 MB/s to the iPad over USB; the iPhone is taken to be the same).
             let measured = done > 100_000_000 ? Double(done) / copyTime : nil
-            let rate = measured ?? (device.kind == .headset ? 27e6 : 34e6)
+            let rate = measured ?? (device.kind.hasUSB ? 34e6 : 27e6)
             if let measured { copyRates[device.udid] = measured }
             let start = Date(), doneBefore = done, n = i + 1
             let ticker = Task { [weak self] in
@@ -1300,6 +1315,9 @@ final class Pipeline {
             case .iPad, .iPhone:
                 set(.device, .waitingOnUser, title: "Waiting for the \(device.noun)…",
                     detail: "Connect the \(device.noun) to this Mac with its USB cable.")
+            case .appleTV:
+                set(.device, .waitingOnUser, title: "Waiting for the Apple TV…",
+                    detail: "Wake the Apple TV and make sure it's on the same network as this Mac.")
             }
             try await Task.sleep(for: .seconds(3))
         }
@@ -1348,7 +1366,7 @@ final class Pipeline {
     /// Reads the device's USB link again (USBLink.now: an IOKit read, no devicectl), logging it when it
     /// changes: plugged in, unplugged, or another cable.
     private func refreshUSBLink() {
-        guard device.kind != .headset else { return }
+        guard device.kind.hasUSB else { return }
         let link = USBLink.now(udid: device.udid)
         guard link != usbLinks[device.udid] else { return }
         usbLinks[device.udid] = link

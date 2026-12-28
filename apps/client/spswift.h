@@ -5,6 +5,7 @@
 // (spcdn.m), and the credential rules (CLAUDE.md) are kept where they're already kept (splogin.m).
 // Swift only shows what these return.
 #import <UIKit/UIKit.h>
+#import "../../shims/sphome.h"  // sp_home_directory
 #import "splogo.h"  // the start screen's logo (spstartscreen.swift)
 
 NS_ASSUME_NONNULL_BEGIN

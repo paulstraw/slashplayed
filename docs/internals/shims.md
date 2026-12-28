@@ -359,7 +359,7 @@ uploads on the CPU (`spbcdecode.c`):
 
 iPadOS behaves like visionOS for everything on this page and in [Running the client](loading.md) (TXM and
 the prepare, the metallib retag, the bucketed imports and rewrite map), so the same generated shims are
-built for both platforms; only the clang target differs. The differences:
+built for every platform; only the clang target differs. The differences:
 
 - **Launch watchdog.** iOS kills an app that has no scene 20 s after launch (`0x8badf00d`), and the
   time spent waiting for and inside the debugger counts. So on iPadOS the launcher starts UIKit and
@@ -409,6 +409,44 @@ that killed another process, not Slashplayed.
   (A16) have 6 GB and no BC textures (the shim decodes them, above). On those, and on the iPad (A16), the
   games whose `flavors.plist` `memory` is 8 (Retail and Forever) are blocked: the companions won't choose
   them and the launcher doesn't list them. The 16 Pro is tested, and the 13 Pro with Classic Era.
+
+## Apple TV
+
+The same generated set serves tvOS: every import of the five games' clients of 2026-12-27 resolves against
+`build/tvos/exports.json`. tvOS has IOKit but its SDK doesn't list it, so `scripts/tvos-iokit.sh` makes a stub
+from the iOS SDK's to link against (`work/tvos-sdk/`, never committed).
+
+tvOS gives an app no touches, pointer, or hover, so `shims/appkit/spremote.m` stands in for `spevent.m`'s input
+view: the Siri Remote (a `GCController` with only a micro profile, polled from the client's event pump) and a
+Bluetooth mouse (`GCMouse`) move a cursor the shim draws, and become the same NSEvents. Its header lists the
+controls. While a game runs, the root `GCEventViewController` keeps controller events from UIKit, where Back
+would close the app; the launcher's screens and the keyboard get them back. The client reads game controllers
+itself while its `GamePadEnable` is on: Forever's is by default, and the launcher turns it on at any game's first
+launch (`default_gamepad`).
+
+Forever starts on the 2026 Apple TV (tvOS 27.3) and draws its login screens at 50 fps in 1080p, GPU-bound (18.6 ms
+a frame). In the world, in a first session of three and a half minutes, it went from 44 to 32 fps while the
+thermal state went from nominal to `serious` after about 2 minutes and `critical` by the end; the footprint peaked at
+4.2 GB, with 2 GB left. Lower settings and longer sessions are unmeasured.
+
+The first run there had a dead cursor. Its log showed one merged "Coalesced Remote", which is what tvOS gives an app
+without `GCSupportsMultipleMicroGamepads`, and nothing said whether input reached GameController at all. So the
+shim now reads every remote on its own, keeps the game's view the first responder (the event controller only takes
+events from UIKit while it is), takes presses and touches from UIKit until GameController reports any, and logs
+which it was (`remote:` lines). With that the remote works there, through GameController; UIKit reports its touches
+and clicks too, so the two mustn't both count.
+
+With a controller the client moves the cursor itself, by warping it with the stick, so the cursor is up from the
+first pump, from the middle of the screen, and only the client hides it. (It was first shown only for the
+remote, so an Xbox controller seemed dead while the log had its warps.)
+
+The keyboard (`spkeyboard.m`) is a sheet with a text field, whose text goes to the game as key presses once it's
+done. In game the `SPKeyboard` addon opens it for the focused box, as on an iPhone. On the login and character
+screens a Keyboard button does until the strip first shows, drawn by the shim and clicked with the game's cursor.
+Holding Play/Pause opens it anywhere.
+
+`sp_home()` makes its folders on first use. In libspSystem it must call the real `mkdir` (`SP_HOME_MKDIR`):
+the wrapper settles the redirect's game, which isn't picked yet, and recursed into its own `dispatch_once`.
 
 ## Heat
 
