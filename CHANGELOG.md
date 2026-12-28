@@ -6,6 +6,12 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- On an iPad or iPhone, pinch with two fingers to zoom the camera: apart to zoom in, together to zoom out. A
+  two-finger drag still turns the camera, a two-finger tap still right-clicks, and holding two fingers in
+  place still opens the Copy, Paste, and Keyboard menu.
+
 ## [1.15.1] - 2026-12-26
 
 ### Fixed

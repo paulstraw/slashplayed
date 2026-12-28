@@ -189,11 +189,17 @@ and scroll events and `NSTextInputClient`), with no event taps. `spevent.m`:
 - **Finger chords (iPhone and iPad).** Fingers that land within `SP_CHORD_MS` (50 ms) of each other
   press one button: one left, two right, three middle, held while they're down, so a two-finger drag is
   mouselook. No button goes down until the window closes (a press can't be taken back), so a left click
-  waits out the window. The press is at the leftmost finger, or the rightmost with Settings > Touch.
+  waits out the window, and two fingers' right press waits until they move or lift, since they may pinch.
+  The press is at the leftmost finger, or the rightmost with Settings > Touch.
   With Accessibility Zoom on, iOS holds three-finger touches about half a second before the app gets them.
+- **Pinch to zoom (iPhone and iPad).** Two fingers going apart or together, more than they move as one,
+  turn the mouse wheel at the point between them: a notch for every 24 points, up as they part. They press
+  nothing until all are up. A pinch's fingers often land further apart than `SP_CHORD_MS`, so a second
+  finger landing within 0.25 s of a first that hasn't moved can pinch too: the first has pressed left by
+  then, and it comes up after a move, so it isn't a click.
 - **Touch edit menu (iPhone and iPad).** Two fingers held still for half a second open iOS's edit menu
-  (`UIEditMenuInteraction`) as they lift, with Copy, Paste, and Keyboard; the chord's right press is
-  unchanged. Copy presses Cmd+C. Paste is the system's own, so it reads the clipboard with no "Allow
+  (`UIEditMenuInteraction`) as they lift, with Copy, Paste, and Keyboard; held that long, they press
+  nothing. Copy presses Cmd+C. Paste is the system's own, so it reads the clipboard with no "Allow
   Paste" prompt; the shim keeps that text for the game's read while the clipboard is unchanged, then
   presses Cmd+V, so the game's own paste runs. The interaction is on the game's view only while that
   menu is up: attached, it opens the menu by itself on a mouse's or trackpad's secondary click, and the
