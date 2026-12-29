@@ -26,10 +26,10 @@ You install the games on the device itself: open Slashplayed and tap one.
 
 ## Before you start
 
-- **Your device:** an iPad with M1 or later, the iPad (A16), or the A17 Pro iPad mini, or an iPhone 13
-  Pro, iPhone 14, or later, on iPadOS 26 or iOS 26 or later, with a USB cable. The 6 GB ones (the
-  iPhone 13 Pro, 13 Pro Max, 14, 14 Plus, 14 Pro, 14 Pro Max, 15, and 15 Plus, and the iPad (A16)) run the
-  Classic games but not Retail or Forever. The companion refuses an older device.
+- **Your device** can be an iPad with M1 or later, the iPad (A16), the A17 Pro iPad mini, an iPhone
+  12 Pro or 13 Pro model, or an iPhone 14 or later. Use iPadOS 26 or iOS 26 or later and a USB cable.
+  The supported 6 GB models offer a low-memory profile for Forever when the app has a memory limit
+  of about 4 GiB. Retail needs more memory than those devices give one app.
 - **Your computer:**
   - **Windows:** a 64-bit x86 PC, with **Apple Devices** from the Microsoft Store (or iTunes
     from apple.com) installed: it brings the driver that reaches the device.

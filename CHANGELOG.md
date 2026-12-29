@@ -6,6 +6,19 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Forever now runs with reduced texture detail on iPad (A16). The same profile is available on
+  supported 6 GB iPhones. It needs about 4 GiB of app memory and at least 4 GiB of free storage.
+- The companion now allows iPhone 12 Pro and 12 Pro Max. These models are untested in play.
+
+### Fixed
+
+- The Metal shim releases textures and shader libraries when the game lets go of them, reducing
+  memory use during play.
+- On devices that unpack compressed textures, a failed upload buffer allocation no longer
+  crashes the game.
+
 ## [1.15.1] - 2026-12-26
 
 ### Fixed

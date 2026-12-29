@@ -198,6 +198,9 @@ jobs:
           SP_GUEST_REFS: none
         run: apps/client/guesttest/build.sh mac
 
+      - name: Test the file heap and Metal hooks
+        run: shims/test/test.sh
+
       - name: Test the companion
         run: apps/companion/test.sh
 

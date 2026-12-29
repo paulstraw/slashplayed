@@ -179,7 +179,7 @@ enum ClientAssembly {
     /// Assembles an unsigned Slashplayed.app at `app` from the companion's resources: `platformResources`
     /// (<platform>/: the shims, the launcher, the JIT helper's and the loopback tunnel's executables,
     /// rewrite-map.txt, exports.json, licenses/, the start screen's font), `templates` (client/: Info.plist,
-    /// entitlements.plist, flavors.plist, and helper/'s and tunnel/'s two, as apps/client has them), and
+    /// entitlements.plist, flavors.plist, devices.plist, and helper/'s and tunnel/'s two, as apps/client has them), and
     /// `addons` (addonFiles: Resources/addons/, or the repo's addon/). Writes the filled entitlements to
     /// `entitlements`, the helper's to `helperEntitlements`, and the tunnel's to `tunnelEntitlements`, for
     /// signing. `tunnelEntitlements` nil leaves the tunnel out, as for a free team (Signing.hasTunnel).
@@ -244,8 +244,9 @@ enum ClientAssembly {
         let info = try String(contentsOf: templates.appending(path: "Info.plist"), encoding: .utf8)
         try infoPlist(template: info, bundleID: bundleID, platform: platform)
             .write(to: app.appending(path: "Info.plist"), atomically: true, encoding: .utf8)
-        // The flavors' names (the start screen, apps/client/spstart.m) and Battle.net's arguments (launcher.m).
-        try fm.copyItem(at: templates.appending(path: "flavors.plist"), to: app.appending(path: "flavors.plist"))
+        for file in ["flavors.plist", "devices.plist"] {
+            try fm.copyItem(at: templates.appending(path: file), to: app.appending(path: file))
+        }
         // The addons (addonFiles), as build.sh's app has them.
         for file in addonFiles {
             guard fm.fileExists(atPath: addons.appending(path: file).path) else {

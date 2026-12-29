@@ -18,7 +18,7 @@
 # Acknowledgements/ (the About panel links it): every third-party license the companion ships. Sparkle's
 # the build put there (project.yml); this adds idevice's as the companion links it, and the device app's.
 # Once, for both platforms: client/Info.plist and client/entitlements.plist (the device app's templates),
-# client/flavors.plist (copied into the app as it is), client/helper/'s
+# client/flavors.plist and client/devices.plist (copied into the app), client/helper/'s
 # two (the helper's), and client/tunnel/'s two (the loopback tunnel's), the addons (addons/SPHover, addons/SPMovie, addons/SPKeyboard: their .toc and .lua), the signing stub project (signing/SPProfiles.xcodeproj, generated
 # here, since the user's Mac has no xcodegen). (The identity
 # file mac-identity.c writes comes from its Swift port, MacIdentity.) Needs xcodegen; nothing here is Blizzard's (no client is read).
@@ -103,7 +103,7 @@ for p in xros ios; do
 done
 
 rm -rf "$RES/client" && mkdir -p "$RES/client/helper" "$RES/client/tunnel"
-cp "$ROOT/apps/client/Info.plist" "$ROOT/apps/client/entitlements.plist" "$ROOT/apps/client/flavors.plist" "$RES/client/"
+cp "$ROOT/apps/client/Info.plist" "$ROOT/apps/client/entitlements.plist" "$ROOT/apps/client/flavors.plist" "$ROOT/apps/client/devices.plist" "$RES/client/"
 cp "$ROOT/apps/client/helper/Info.plist" "$ROOT/apps/client/helper/entitlements.plist" "$RES/client/helper/"
 cp "$ROOT/apps/client/tunnel/Info.plist" "$ROOT/apps/client/tunnel/entitlements.plist" "$RES/client/tunnel/"
 rm -f "$RES/jit.py"  # bundled while the Mac's lldb did the prepare

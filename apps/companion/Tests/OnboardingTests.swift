@@ -71,14 +71,13 @@ final class OnboardingTests: XCTestCase {
     }
 
     func testSupportedIPhones() {
-        // 13 Pro, 13 Pro Max, 14, 14 Plus (A15, 6 GB), 14 Pro, 14 Pro Max, 15, 15 Plus (A16, 6 GB), 15 Pro,
-        // 15 Pro Max, 16 Pro (the tested one), 16e, 17.
-        for model in ["iPhone14,2", "iPhone14,3", "iPhone14,7", "iPhone14,8", "iPhone15,2", "iPhone15,3", "iPhone15,4",
+        // The 6 GB A14, A15, and A16 models, 15 Pro, 15 Pro Max, 16 Pro, 16e, and 17.
+        for model in ["iPhone13,3", "iPhone13,4", "iPhone14,2", "iPhone14,3", "iPhone14,7", "iPhone14,8", "iPhone15,2", "iPhone15,3", "iPhone15,4",
                       "iPhone15,5", "iPhone16,1", "iPhone16,2", "iPhone17,1", "iPhone17,5", "iPhone18,3"] {
             XCTAssertTrue(Device.isSupportedIPhone(model: model), model)
         }
-        // 13 mini, 13, SE 3 (A15, 4 GB), 12 Pro, 7.
-        for model in ["iPhone14,4", "iPhone14,5", "iPhone14,6", "iPhone13,3", "iPhone9,1"] {
+        // 13 mini, 13, SE 3 (A15, 4 GB), 12 mini and 12 (A14, 4 GB), and 7.
+        for model in ["iPhone14,4", "iPhone14,5", "iPhone14,6", "iPhone13,1", "iPhone13,2", "iPhone9,1"] {
             XCTAssertFalse(Device.isSupportedIPhone(model: model), model)
         }
         XCTAssertTrue(Device.isSupportedIPhone(model: nil))
@@ -101,29 +100,28 @@ final class OnboardingTests: XCTestCase {
     func testUnsupportedReason() {
         let iPad = Device(name: "", udid: "", kind: .iPad), iPhone = Device(name: "", udid: "", kind: .iPhone)
         XCTAssertEqual(iPad.unsupportedReason(model: "iPad8,1"), "Not supported: Slashplayed needs an iPad with an M1 chip or later, the iPad (A16), or the A17 Pro iPad mini.")
-        XCTAssertEqual(iPhone.unsupportedReason(model: "iPhone14,5"), "Not supported: Slashplayed needs an iPhone 13 Pro, an iPhone 14, or later.")
+        XCTAssertEqual(iPhone.unsupportedReason(model: "iPhone14,5"), "Not supported: Slashplayed needs a 12 Pro or 13 Pro model, or an iPhone 14 or later.")
         XCTAssertNil(iPhone.unsupportedReason(model: "iPhone14,2"))
         XCTAssertNil(iPad.unsupportedReason(model: "iPad14,5"))
         XCTAssertNil(iPad.unsupportedReason(model: nil))
         XCTAssertNil(Device(name: "", udid: "", kind: .headset).unsupportedReason(model: "RealityDevice14,1"))
     }
 
-    /// The 6 GB models (the iPhone 13 Pro, 13 Pro Max, 14, 14 Plus, 14 Pro, 14 Pro Max, 15, and 15 Plus, and the
-    /// iPad (A16)) run the Classic games and are blocked from Retail and Forever; 8 GB models and an unknown
-    /// one block nothing.
-    func testSixGBModelsBlockRetailAndForever() {
+    func testSixGBModelsOfferForeverByDefault() {
         let iPad = Device(name: "", udid: "", kind: .iPad), iPhone = Device(name: "", udid: "", kind: .iPhone)
-        for (device, model) in [(iPad, "iPad15,7"), (iPad, "iPad15,8"), (iPhone, "iPhone14,2"), (iPhone, "iPhone14,3"),
+        for (device, model) in [(iPad, "iPad15,7"), (iPad, "iPad15,8"), (iPhone, "iPhone13,3"), (iPhone, "iPhone13,4"),
+                                (iPhone, "iPhone14,2"), (iPhone, "iPhone14,3"),
                                 (iPhone, "iPhone14,7"), (iPhone, "iPhone14,8"), (iPhone, "iPhone15,2"), (iPhone, "iPhone15,3"),
                                 (iPhone, "iPhone15,4"), (iPhone, "iPhone15,5")] {
             XCTAssertTrue(device.isSupported(model: model), model)
             XCTAssertNil(device.unsupportedReason(model: model), model)
-            XCTAssertEqual(device.blockedFlavors(model: model), [.retail, .forever], model)
+            XCTAssertEqual(device.blockedFlavors(model: model), [.retail], model)
             XCTAssertNotNil(device.untestedNote(model: model), model)
         }
         XCTAssertEqual(iPhone.blockedReason(model: "iPhone14,2"),
-                       "Retail and Forever don't run on 6 GB devices like this iPhone: they need more memory than it gives one game.")
-        XCTAssertEqual(iPad.blockedReason(model: "iPad15,7")?.hasSuffix("like this iPad: they need more memory than it gives one game."), true)
+                       "Retail doesn't run on 6 GB devices like this iPhone: it needs more memory than it gives one game.")
+        XCTAssertEqual(iPad.blockedReason(model: "iPad15,7"),
+                       "Retail doesn't run on 6 GB devices like this iPad: it needs more memory than it gives one game.")
         // 8 GB: an M2 iPad, the A17 Pro mini, an M1 iPad, the 15 Pro, the 16 Pro; and an unknown model.
         for (device, model) in [(iPad, "iPad14,5"), (iPad, "iPad16,1"), (iPad, "iPad13,4"), (iPhone, "iPhone16,1"),
                                 (iPhone, "iPhone17,1"), (iPad, nil)] as [(Device, String?)] {
@@ -287,6 +285,13 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(FreeSpace.Launcher("805900000000"), FreeSpace.Launcher(free: 805_900_000_000, outright: nil))
         XCTAssertNil(FreeSpace.Launcher(""))
         XCTAssertNil(FreeSpace.Launcher("lots"))
+    }
+
+    func testForeverCopyExcludesPurgeableSpace() {
+        let launcher = FreeSpace.Launcher(free: 10_000_000_000, outright: 3_000_000_000)
+        XCTAssertEqual(FreeSpace.now(lockdown: 4_000_000_000, launcher: launcher, outrightOnly: true)?.bytes, 4_000_000_000)
+        XCTAssertEqual(FreeSpace.now(lockdown: nil, launcher: launcher, outrightOnly: true)?.bytes, 3_000_000_000)
+        XCTAssertNil(FreeSpace.now(lockdown: nil, launcher: .init(free: 100, outright: nil), outrightOnly: true))
     }
 
     /// One measure, the one the device's Settings shows: lockdown's figure leaves out what iOS can clear (the

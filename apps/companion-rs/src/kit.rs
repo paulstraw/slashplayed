@@ -150,7 +150,7 @@ pub fn extract(bytes: &[u8], dir: &Path) -> Result<Kit, Report> {
     }
     let root = dir.join(PLATFORM);
     let app = root.join("Slashplayed.app");
-    for need in ["slashplayed", "Info.plist", "flavors.plist", "SPJitHelper"] {
+    for need in ["slashplayed", "Info.plist", "flavors.plist", "devices.plist", "SPJitHelper"] {
         let p = if need == "SPJitHelper" { app.join(HELPER).join(need) } else { app.join(need) };
         if !p.is_file() {
             bail!("the device kit has no {}", p.strip_prefix(dir).unwrap_or(&p).display());
@@ -377,6 +377,7 @@ mod tests {
         add("ios/Slashplayed.app/slashplayed", b"exe");
         add("ios/Slashplayed.app/Info.plist", b"<string>@BUNDLE_ID@</string>");
         add("ios/Slashplayed.app/flavors.plist", b"f");
+        add("ios/Slashplayed.app/devices.plist", b"d");
         add("ios/Slashplayed.app/Frameworks/libspAppKit.dylib", b"d");
         add("ios/Slashplayed.app/PlugIns/SPJitHelper.appex/SPJitHelper", b"h");
         add("ios/Slashplayed.app/PlugIns/SPJitHelper.appex/Info.plist", b"<string>@BUNDLE_ID@</string>");
@@ -422,6 +423,7 @@ mod tests {
         assert!(z.by_name("Payload/Slashplayed.app/PlugIns/SPTunnel.appex/SPTunnel").is_err());
         assert_eq!(mode(&mut z, "Payload/Slashplayed.app/Frameworks/libspAppKit.dylib"), 0o755);
         assert_eq!(mode(&mut z, "Payload/Slashplayed.app/flavors.plist"), 0o644);
+        assert_eq!(mode(&mut z, "Payload/Slashplayed.app/devices.plist"), 0o644);
     }
 
     #[test]

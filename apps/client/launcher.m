@@ -40,6 +40,11 @@
 #include <fcntl.h>
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
+#if TARGET_OS_IOS
+#include <mach/mach.h>
+#include <os/proc.h>
+#include <sys/sysctl.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,6 +68,31 @@ NSString *sp_signer_record(void);  // spapple.m
 
 void sp_profiles_renew(void (^pump)(double));  // spapple.m
 void sp_profiles_warn(void (^*pump)(double));  // spapple.m
+
+#if TARGET_OS_IOS
+// The same device catalogue the companions use for the games picker.
+static BOOL sp_six_gb_model(void) {
+    char model[32];
+    size_t size = sizeof model;
+    if (sysctlbyname("hw.machine", model, &size, NULL, 0) || !size ||
+        size > sizeof model || model[size - 1] != '\0') return NO;
+    NSString *name = [NSString stringWithUTF8String:model];
+    NSString *path = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"devices.plist"];
+    id models = [NSDictionary dictionaryWithContentsOfFile:path][@"sixGB"];
+    return name && [models isKindOfClass:NSArray.class] && [models containsObject:name];
+}
+
+// Check in the foreground, after game selection. Adding the footprint accounts for launcher memory
+// already in use when estimating the process limit from the system's remaining budget.
+static uint64_t sp_app_memory_limit(void) {
+    task_vm_info_data_t vm;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &count) != KERN_SUCCESS ||
+        count < TASK_VM_INFO_REV1_COUNT) return 0;
+    size_t available = os_proc_available_memory();
+    return available ? available + vm.phys_footprint : 0;
+}
+#endif
 
 // The profiles drill ($SP_PROFILES_DRILL, run.sh): before the helper attaches, installs every
 // Documents/spprofiles/*.mobileprovision through the helper's misagent (sp_jit_profiles), or with none there
@@ -95,6 +125,7 @@ NSDictionary<NSString *, NSString *> *sp_patch_check(NSString *flavor, NSString 
                                                     NSDictionary<NSString *, NSString *> *choice, void (^*pump)(double));  // sppatch.m
 NSString *sp_patch_install(NSString *flavor, NSDictionary<NSString *, NSString *> *choice,
                            NSDictionary<NSString *, NSString *> *_Nullable data, BOOL back, void (^*pump)(double), NSString **problem);
+BOOL sp_show_launch_problem(NSString *problem, void (^*pump)(double));  // sppatch.m
 
 // The app's flavors.plist (apps/client/flavors.plist: also scripts/flavor.sh's and the companion's), in
 // its order: each flavor's id, name, and Battle.net's arguments. Empty (logged) if it can't be read.
@@ -683,7 +714,8 @@ int main(int argc, char **argv) {
     // Safe this early: its path redirect is set up on first use, by the client, after SP_SYSTEM_FLAVOR,
     // and only the client is bound to it.
     NSString *sys = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/libspSystem.dylib"];
-    if (!dlopen(sys.fileSystemRepresentation, RTLD_NOW)) say([NSString stringWithFormat:@"no console log: %s", dlerror()]);
+    void *systemShim = dlopen(sys.fileSystemRepresentation, RTLD_NOW);
+    if (!systemShim) say([NSString stringWithFormat:@"no console log: %s", dlerror()]);
     delete_listed();
     write_free_space();
     forget_identity();
@@ -697,13 +729,18 @@ int main(int argc, char **argv) {
     // that spguest can't load (an image an older Slashplayed made there, or a copy cut short) is retired first,
     // so the game reads as one to get ready, or to install.
     NSMutableArray<NSString *> *madeGames = [NSMutableArray array], *order = [NSMutableArray array];
-    // Less the ones that need more memory than the device has (flavors.plist's memory: Retail and Forever need
-    // 8 GB, and run out on a 6 GB device). The OS reports somewhat less than the device's size (about 5.5 GB
-    // on a 6 GB iPhone, 7.5 on an 8 GB one), so a game is hidden below a GB under its figure.
+    // The OS reports less than the device's size (about 5.5 GB on a 6 GB iPhone and 7.5 on an 8 GB one).
+    // Forever can use the file heap on the supported 6 GB models.
     double gb = NSProcessInfo.processInfo.physicalMemory / 1073741824.0;
+    BOOL foreverWithFileHeap = NO;
+#if TARGET_OS_IOS
+    bool (*prepareForeverFileHeap)(void) = systemShim ? dlsym(systemShim, "sp_prepare_forever_file_heap") : NULL;
+    foreverWithFileHeap = prepareForeverFileHeap && gb >= 5 && gb < 7 && sp_six_gb_model();
+#endif
     for (NSDictionary *e in flavor_entries()) {
         if (![e[@"id"] isKindOfClass:NSString.class]) continue;
-        if ([e[@"memory"] isKindOfClass:NSNumber.class] && gb < [e[@"memory"] doubleValue] - 1) {
+        BOOL fileBacked = foreverWithFileHeap && [e[@"id"] isEqualToString:@"forever"];
+        if ([e[@"memory"] isKindOfClass:NSNumber.class] && gb < [e[@"memory"] doubleValue] - 1 && !fileBacked) {
             say([NSString stringWithFormat:@"games: %@ needs %@ GB of memory and this device has %.1f, so it isn't offered",
                                            e[@"id"], e[@"memory"], gb]);
             continue;
@@ -744,7 +781,10 @@ int main(int argc, char **argv) {
     if (hooks) fail_launch(hooks);
     // The addons' check (spaddons.m), in the background while the start screen waits: a launch that names a
     // game has no start screen to wait on, so it doesn't run then.
-    if (!NSProcessInfo.processInfo.environment[@"SP_LAUNCH_FLAVOR"].length) sp_addons_background(flavors);
+    NSString *requestedFlavor = NSProcessInfo.processInfo.environment[@"SP_LAUNCH_FLAVOR"];
+    if ([requestedFlavor isEqualToString:@"forever"] && ![flavors containsObject:requestedFlavor])
+        fail_launch(@"Forever is unavailable on this device. Check the device's memory and installed Slashplayed build.");
+    if (!requestedFlavor.length) sp_addons_background(flavors);
     NSString *saved = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/splaunch-flavor"];
     NSString *flavor, *library;
     NSDictionary<NSString *, NSString *> *stamp;
@@ -753,13 +793,34 @@ int main(int argc, char **argv) {
     // build when it has game data, else the current build), and one that can't go back to the start screen
     // (after its screen says why), or, when the start screen didn't pick it, stops the launch with why.
     for (;;) {
-        flavor = NSProcessInfo.processInfo.environment[@"SP_LAUNCH_FLAVOR"];
+        flavor = requestedFlavor;
         BOOL picked = NO;
         if (!flavor.length) picked = (flavor = sp_pick_flavor(flavors, installable, &pump)).length > 0;
         if (!flavor.length) flavor = [NSString stringWithContentsOfFile:saved encoding:NSUTF8StringEncoding error:nil];
         flavor = [flavor stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (![flavors containsObject:flavor]) flavor = flavors[0];
         say([NSString stringWithFormat:@"flavors %@, running %@", [flavors componentsJoinedByString:@" "], flavor]);
+#if TARGET_OS_IOS
+        if (foreverWithFileHeap && [flavor isEqualToString:@"forever"]) {
+            // The tested device reports about 4,096 MiB. Allow for variation in the two samples.
+            uint64_t limitMiB = sp_app_memory_limit() >> 20;
+            say([NSString stringWithFormat:@"Forever low-memory profile sees a %llu MiB app memory limit", limitMiB]);
+            NSString *problem = nil;
+            NSNumber *free = nil;
+            NSURL *home = [NSURL fileURLWithPath:NSHomeDirectory()];
+            if (!limitMiB) problem = @"Slashplayed couldn't measure its app memory limit. Reopen Slashplayed and try again.";
+            else if (limitMiB < 4000)
+                problem = [NSString stringWithFormat:@"Forever needs about 4 GiB of app memory on this device. "
+                                                      @"The measured app limit is %llu MiB.", limitMiB];
+            else if ([home getResourceValue:&free forKey:NSURLVolumeAvailableCapacityKey error:nil] &&
+                     free && free.unsignedLongLongValue < (4ull << 30))
+                problem = @"Forever needs at least 4 GiB of free storage. Free some space and try again.";
+            if (problem) {
+                if (picked && sp_show_launch_problem(problem, &pump)) continue;
+                fail_launch(problem);
+            }
+        }
+#endif
         library = library_image(flavor);
         stamp = client_build(flavor) ? image_build(library, flavor) : nil;
         if (stamp) break;
@@ -808,6 +869,11 @@ int main(int argc, char **argv) {
                                                    @"Open Slashplayed again to get it again.", sp_flavor_name(flavor), sp_device_noun()]);
         if (now != stamp) stamp = image_build(library, flavor);
     }
+#if TARGET_OS_IOS
+    // Installing or updating the client may change which disk quota still fits.
+    if (foreverWithFileHeap && [flavor isEqualToString:@"forever"] && !prepareForeverFileHeap())
+        fail_launch(@"The Forever file heap could not start. Check for at least 4 GiB of free storage and try again.");
+#endif
     // A Battle.net launcher token the companion relayed (Play with My Mac's Battle.net) and the client
     // hasn't imported yet: just before the client loads, the AppKit shim imports it into net.battle and
     // deletes the file (sp_net_battle_import, below). Only here, not when UIKit starts (on iOS that's

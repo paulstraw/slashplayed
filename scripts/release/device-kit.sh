@@ -7,8 +7,8 @@
 #   scripts/release/device-kit.sh <resources> <out.zip>
 #
 # <resources> holds xros/ and ios/ as bundle-resources.sh stages them (its --build output, or a built
-# companion's Contents/Resources); the templates, flavors.plist, and the addons come from the repo, as
-# bundle-resources.sh copies them. The zip holds:
+# companion's Contents/Resources). The templates, device and flavor catalogues, and addons come from
+# the repo, as bundle-resources.sh copies them. The zip holds:
 #   kit.json                                  {"version": MARKETING_VERSION's X.Y.Z}
 #   <platform>/Slashplayed.app/               the app; Info.plists filled for the platform and version, with
 #                                             the bundle ID left as @BUNDLE_ID@ (the host fills it in)
@@ -67,7 +67,7 @@ for p in xros ios; do
     [ -f "$SRC/icon/Assets.car" ] || die "no $p/icon/Assets.car in $RES"
     cp "$SRC"/icon/* "$APP/"
     sp_plist "$ROOT/apps/client/Info.plist" "$APP/Info.plist" @BUNDLE_ID@
-    cp "$ROOT/apps/client/flavors.plist" "$APP/"
+    cp "$ROOT/apps/client/flavors.plist" "$ROOT/apps/client/devices.plist" "$APP/"
     for a in SPMovie SPHover SPKeyboard; do
       mkdir -p "$APP/addons/$a"
       cp "$ROOT/addon/$a/$a.toc" "$ROOT/addon/$a/$a.lua" "$APP/addons/$a/"

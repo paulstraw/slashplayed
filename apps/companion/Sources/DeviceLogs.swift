@@ -105,8 +105,7 @@ enum DeviceLogs {
     }
 
     /// One console log's summary: when it spans, the stats lines' fps (average and the lowest 30 s window),
-    /// worst frame, slow frames, memory footprint peak and least left, thermal states; then the notable
-    /// events (lifecycle, memory warnings, crashes, a stalled run loop) and the last lines.
+    /// worst frame and slow frames; memory and file heap samples; notable events and the last lines.
     static func summarize(_ text: String, name: String) -> String {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             .filter { !$0.isEmpty }
@@ -120,15 +119,28 @@ enum DeviceLogs {
         } else {
             let worstFrame = stats.compactMap { l in l.firstMatch(of: /worst (\d+) ms/).flatMap { Int($0.1) } }.max() ?? 0
             let slow = stats.compactMap { l in l.firstMatch(of: /(\d+) over 50 ms/).flatMap { Int($0.1) } }.reduce(0, +)
-            let peak = stats.compactMap { l in l.firstMatch(of: /peak (\d+)/).flatMap { Int($0.1) } }.max() ?? 0
-            let left = stats.compactMap { l in l.firstMatch(of: /(\d+) MB left/).flatMap { Int($0.1) } }.min() ?? 0
-            let thermal = Set(stats.compactMap { l in l.firstMatch(of: /thermal (\w+)/).map { String($0.1) } }).sorted()
             out.append(String(format: "  %d stats lines: %.1f fps average, %.1f lowest 30 s, worst frame %d ms, %d frames over 50 ms",
                               stats.count, fps.reduce(0, +) / Double(fps.count), fps.min()!, worstFrame, slow))
-            out.append("  footprint peak \(peak) MB, least left \(left) MB, thermal \(thermal.joined(separator: "/"))")
+        }
+        let memory = lines.compactMap { line -> (line: String, peak: Int, left: Int)? in
+            guard let match = line.firstMatch(of: /\[sp:(?:System|AppKit)\] (?:stub hit: )?(?:memory|stats|lifecycle): .*?footprint (\d+) MB(?: \(peak (\d+)\))?, (\d+) MB (?:left|available)/),
+                  let footprint = Int(match.1), let left = Int(match.3) else { return nil }
+            return (line, max(footprint, match.2.flatMap { Int($0) } ?? footprint), left)
+        }
+        if let lowest = memory.min(by: { $0.left < $1.left }), let peak = memory.map(\.peak).max() {
+            let thermal = Set(memory.compactMap { $0.line.firstMatch(of: /\| thermal (\w+)/).map { String($0.1) } }).sorted()
+            let thermalSummary = thermal.isEmpty ? "" : ", thermal \(thermal.joined(separator: "/"))"
+            out.append("  footprint peak \(peak) MB, least left \(lowest.left) MB at \(time(lowest.line))\(thermalSummary)")
+        }
+        if let pool = lines.reversed().lazy.compactMap({ line -> String? in
+            guard let match = line.firstMatch(of: /\[sp:System\] file heap: \d+ (?:worker|total) maps, (\d+) fallbacks, (\d+) MiB live, (\d+) MiB peak/)
+            else { return nil }
+            return "  file heap \(match.2) MiB live, \(match.3) MiB peak, \(match.1) fallbacks at \(time(line))"
+        }).first {
+            out.append(pool)
         }
         let events = lines.filter {
-            $0.range(of: #"lifecycle: |MEMORY|crash: |FAULT|hasn.t pumped|objc exception|Fatal|signal"#, options: .regularExpression) != nil
+            $0.range(of: #"lifecycle: |MEMORY|crash: |FAULT|hasn.t pumped|objc exception|Fatal|signal|\[sp:System\] file heap rejection: "#, options: .regularExpression) != nil
         }
         out.append("  events:")
         out += events.suffix(40).map { "    " + $0.prefix(160) }

@@ -137,7 +137,7 @@ private struct StepPage: View {
         case .account:
             "Slashplayed signs the app with your Apple Account's team, so your devices will run it. Any Apple Account works. A free one's Personal Team signs for 7 days at a time, and Play signs again after that. A paid Apple Developer Program team signs for a year."
         case .device:
-            "Slashplayed runs on an iPad with an M1 chip or later, the iPad (A16), or the A17 Pro iPad mini; on the iPhone 14 Pro, the iPhone 15, and later iPhones; and on Apple Vision Pro. On the 6 GB ones (the iPad (A16), the iPhone 14 Pro and 14 Pro Max, and the iPhone 15 and 15 Plus), Retail may close in busy areas."
+            "Slashplayed runs on iPad (M1 or later), iPad (A16), iPad mini (A17 Pro), iPhone 12 Pro and 13 Pro models, iPhone 14 or later, and Apple Vision Pro. On 6 GB devices, Forever uses a low-memory profile tested on iPad (A16). Retail requires more memory."
         case .helper:
             "Each time the game starts, Slashplayed prepares its code on the device, with no Mac needed. It reaches the device's developer services through a loopback VPN on the device; this Mac needs none. If a device stops accepting Slashplayed's pairing later, File > Pair Again makes a new one."
         case .games:

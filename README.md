@@ -19,10 +19,12 @@ equivalents. Set up once using your Mac, then play untethered.
 
 Every World of Warcraft game Battle.net offers for the Mac: **Classic Era** (Hardcore and Season of
 Discovery included: switch the game mode in game), **TBC Anniversary**, **Mists of Pandaria
-Classic**, and **Retail**. They run on an **iPad** with M1 or later (or the iPad (A16) or the A17
-Pro iPad mini), an **iPhone 13 Pro**, **iPhone 14**, or later, and **Apple Vision Pro**. The 6 GB
-ones (the iPhone 13 Pro, 13 Pro Max, 14, 14 Plus, 14 Pro, 14 Pro Max, 15, and 15 Plus, and the iPad
-(A16)) run the Classic games but not Retail, which needs more memory than they give one app.
+Classic**, **Retail**, and **Forever**. They run on an **iPad** with M1 or later (or the iPad (A16)
+or the A17 Pro iPad mini), an **iPhone 12 Pro** or **13 Pro** model, an **iPhone 14** or later,
+and **Apple Vision Pro**. On the 6 GB models, Forever needs an app memory limit of about 4 GiB
+and at least 4 GiB of free storage in addition to the game files. This low-memory profile has
+only been tested in play on iPad (A16). The iPhone 12 Pro and 12 Pro Max are untested for all
+games. Retail requires more memory than the 6 GB models give one app.
 In-game voice chat isn't supported on the device yet
 ([#12](https://github.com/paulstraw/slashplayed/issues/12)).
 

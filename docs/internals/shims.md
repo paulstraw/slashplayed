@@ -342,8 +342,8 @@ uploads on the CPU (`spbcdecode.c`):
   texture the live totals, uncompressed and as BC.
 - **Measured** on an iPhone 13 Pro (A15, 6 GB, a limit of about 4.09 GB with increased-memory-limit;
   increased-debugging-memory-limit doesn't raise it). Classic Era in Orgrimmar: 60 fps, footprint peak
-  1.52 GB, its BC textures 145 MB uncompressed (36 MB as BC). Forever (the Retail engine) ran out of
-  memory entering the world, at any settings: 1.05 GB of its 4.08 GB were BC textures (262 MB as BC). Its
+  1.52 GB, its BC textures 145 MB uncompressed (36 MB as BC). Before the file-backed pool, Forever
+  (the Retail engine) ran out of memory entering the world: 1.05 GB of its 4.08 GB were BC textures (262 MB as BC). Its
   Texture Resolution doesn't change what it allocates, and lossy compression (`compressionType`), which
   takes private storage and none of the 16-bit formats, saved about 16%. Dropping the top mip levels of
   large BC textures (up to three, which looked fine on the phone) cut its decoded textures to 289 MB, and
@@ -352,8 +352,45 @@ uploads on the CPU (`spbcdecode.c`):
   Its lowest settings, with draw distance, LOD, preloading, and cache settings at minimum in Config.wtf,
   didn't lower that.
   BC1, BC2, and BC3 are the only BC formats either game creates, BC1 and BC3 about half each. Retail's 4.2 to 4.4 GB in the
-  world on 8 GB devices is past a 6 GB device's limit even with BC, so Retail and Forever are out of reach
-  on every 6 GB device, A16 included.
+  world on 8 GB devices is past a 6 GB device's limit even with BC. The launcher hides Retail on 6 GB devices.
+
+### Forever profile on supported 6 GB devices
+
+The standard iOS build offers Forever on the 6 GB models in `apps/client/devices.plist`. These
+include iPad (A16) and the iPhone 12 Pro, 12 Pro Max, 13 Pro, 13 Pro Max, 14, 14 Plus, 14 Pro,
+14 Pro Max, 15, and 15 Plus.
+The companions and the launcher use the same catalogue. Before starting Forever on one of these
+devices, the launcher checks for an app memory budget of about 4 GiB. This check uses the system's
+remaining budget and the launcher's current footprint. The profile starts before the guest runs.
+It sends certain large worker and disk queue allocations to file-backed mappings based on the
+request size and the thread name. It uses standard `free` and `realloc` through a registered Darwin
+malloc zone. The app creates unlinked temporary files as it needs them. New allocations fall back to
+native `malloc` if a mapping fails.
+
+The profile first tries a 2,784 MiB pool. It includes a 2,112 MiB worker and archive
+pool, a 512 MiB reserve for large disk queue buffers, and 160 MiB and two mapping slots for retained
+TACT buffers. This tier needs 4,832 MiB free at startup. With less space it tries 2,624 MiB without
+the TACT reserve, then the shared caps of 2,112 MiB and 2,048 MiB. Each preallocation checks the
+volume's free space with a 2 GiB floor.
+
+For a TACT resize of up to 96 MiB, the allocator tries the shared file-backed quota if the
+replacement cannot fit in the TACT reserve. The replacement stays in the same malloc zone and can
+return to the dedicated reserve on a later resize. If allocation fails, the original block stays
+valid.
+
+The same profile drops one mip level from the top of eligible 2D BC1–BC3 textures at least 128 texels
+wide and high. It keeps the original size of private, shader-read-only BC1 and BC3 textures matching
+the world map tiles and overlays (128 or 256 pixels per side, with the shortest side ending at four
+pixels in the last mip). Halving those textures stretches the edges of each tile across the map.
+Other textures with the same descriptor also keep their top mip. Texture uploads, views and blit
+copies through the hooked methods translate mip numbers to the backing texture. This trades
+detail in large textures for memory headroom.
+
+Before the map exception, a development build passed stationary Stormwind runs, repeated entries
+from character selection, and a manual session with character movement on iPad (A16) at 1× display
+scale and 100% in-game render scale. The map exception was checked separately in Duskwood.
+The iPhone models and direct teleports still need in-world testing with this profile. Changes to
+thread names or allocation sizes in future game builds can reduce file heap coverage.
 
 ## iPad
 
@@ -381,8 +418,8 @@ built for both platforms; only the clang target differs. The differences:
   (~23 GB) are spread over every archive of the Mac's store, so a copy of it takes all ~150 GB.
 - **Frame rate.** The client isn't capped at 60 fps, so on a ProMotion iPad it renders at 120 fps.
 
-Retail on the iPad needs ~150 GB free and is sized for 8 GB of memory: on the 6 GB iPad (A16) the companion
-allows it with a warning (`Device.memoryWarning`), as a 6 GB device's limit is about 4 GB; untested. On an M2 iPad (8 GB, streaming from a fresh
+Retail on the iPad needs ~150 GB free and is sized for 8 GB of memory. On the 6 GB iPad (A16),
+the companion and launcher block Retail. On an M2 iPad (8 GB, streaming from a fresh
 start) it reached character select 58 s after launch and played at ~56 fps, with the footprint
 peaking at 4.4 GB: a memory warning at 4.2 GB (4 GB left), thermal state `serious`, and a jetsam event
 that killed another process, not Slashplayed.
@@ -404,11 +441,11 @@ that killed another process, not Slashplayed.
   looks fine. So the backing scale defaults to 2, and the first time each game runs on an iPhone at 2x
   the launcher sets the game's own render scale to 50% in its `Config.wtf` (once, so a change in the
   game's settings sticks): a sharp UI, with the world's GPU cost near 1x's.
-- Supported from the iPhone 13 Pro (`apps/client/devices.plist`, read by both companions): the 15 Pro and
-  later have 8 GB; the 13 Pro, 13 Pro Max, 14, and 14 Plus (A15) and the 14 Pro, 14 Pro Max, 15, and 15 Plus
-  (A16) have 6 GB and no BC textures (the shim decodes them, above). On those, and on the iPad (A16), the
-  games whose `flavors.plist` `memory` is 8 (Retail and Forever) are blocked: the companions won't choose
-  them and the launcher doesn't list them. The 16 Pro is tested, and the 13 Pro with Classic Era.
+- The iPhone 12 Pro and 12 Pro Max (A14), 13 Pro, 13 Pro Max, 14, and 14 Plus (A15), and 14 Pro,
+  14 Pro Max, 15, and 15 Plus (A16) have 6 GB and use the shim's BC decoder. The iPhone 15 Pro
+  and later have at least 8 GB. On the 6 GB models, including the iPad (A16), the launcher
+  offers the low-memory profile for Forever and hides Retail. The 16 Pro is tested, and the 13 Pro
+  with Classic Era.
 
 ## Heat
 

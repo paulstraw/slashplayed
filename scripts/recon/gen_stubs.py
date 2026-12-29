@@ -177,8 +177,9 @@ SP_DEVICE_PROP(isDepth24Stencil8PixelFormatSupported, BOOL, NO)
 // flag is set, with MTLLibraryErrorDomain Code=1. The client's embedded libraries are all v2.2. Clearing
 // the flag (bit 15 of the target field) in a copy is all it takes (research/metaltest).
 // The client's buffer is never written.
-static id (*sp_newLibraryWithData_orig)(id, SEL, dispatch_data_t, NSError **);
-static id sp_newLibraryWithData(id self, SEL _cmd, dispatch_data_t data, NSError **error) {
+// This new-family selector returns a retained object, including through the IMP.
+static id (*sp_newLibraryWithData_orig)(id, SEL, dispatch_data_t, NSError **) NS_RETURNS_RETAINED;
+static NS_RETURNS_RETAINED id sp_newLibraryWithData(id self, SEL _cmd, dispatch_data_t data, NSError **error) {
     const void *p;
     size_t n;
     // b points into map, which must outlive the failure log below.

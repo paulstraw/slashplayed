@@ -1250,16 +1250,18 @@ final class Pipeline {
         let growth = plan.copyGrowth
         guard growth > 0 else { return }
         set(.files, .active, title: "Checking space on the \(device.noun)…")
-        guard let free = await device.freeSpaceNow() else {
+        let heap = device.flavors.contains(.forever) && Device.isSixGB(model: models[device.udid])
+        guard let free = await device.freeSpaceAndApp(outrightOnly: heap).free else {
             appendLog("[companion] the \(device.noun)'s free space isn't known yet (the client writes it when it starts); copying \(Self.bytes(growth)) unchecked")
             return
         }
-        freeSpaces[device.udid] = free
-        let margin: Int64 = 2_000_000_000
+        if !heap { freeSpaces[device.udid] = free }
+        let margin: Int64 = heap ? 4 * 1024 * 1024 * 1024 : 2_000_000_000
         guard growth > free.bytes - margin else { return }
         try await sendDeletions()
         let games = device.flavors.map(\.name).joined(separator: " + ")
         var message = "\(games) needs \(Self.bytes(growth)) more on the \(device.name), but it has \(free.text). Untick a game in Settings > Games, or free space on the \(device.noun)."
+        if heap { message += " Forever also needs 4 GiB of free storage after copying." }
         if plan.unusedArchiveBytes > 0 {
             message += " The \(Self.bytes(plan.unusedArchiveBytes)) of games you unticked is only freed when the client next starts: untick the new game for now, play once, then tick it again."
         }

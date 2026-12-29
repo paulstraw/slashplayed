@@ -81,7 +81,7 @@ pub fn unsupported_reason(d: &DeviceInfo) -> Option<&'static str> {
     let r = rules();
     match d.class.as_str() {
         "iPhone" if !supports(&r.iphone, "iPhone", &d.model) => {
-            Some("Not supported: Slashplayed needs an iPhone 13 Pro, an iPhone 14, or later.")
+            Some("Not supported: Slashplayed needs a 12 Pro or 13 Pro model, or an iPhone 14 or later.")
         }
         "iPad" if !supports(&r.ipad, "iPad", &d.model) => Some(
             "Not supported: Slashplayed needs an iPad with an M1 chip or later, the iPad (A16), or the A17 Pro iPad mini.",
@@ -90,12 +90,12 @@ pub fn unsupported_reason(d: &DeviceInfo) -> Option<&'static str> {
     }
 }
 
-/// What a 6 GB model can't play, in the Mac companion's words (Device.blockedReason): Retail and Forever
-/// (flavors.plist's memory 8), which the device's launcher doesn't offer there. None for any other model.
+/// What a 6 GB model can't play, in the Mac companion's words (Device.blockedReason). Forever uses
+/// the low-memory profile on these models. None for any other model.
 pub fn blocked_reason(d: &DeviceInfo) -> Option<String> {
     let noun = if d.class == "iPad" { "iPad" } else { "iPhone" };
     rules().six_gb.iter().any(|m| m == &d.model).then(|| {
-        format!("Retail and Forever don't run on 6 GB devices like this {noun}: they need more memory than it gives one game.")
+        format!("Retail doesn't run on 6 GB devices like this {noun}: it needs more memory than it gives one game.")
     })
 }
 
@@ -605,7 +605,7 @@ async fn device(b: &mut impl Backend, ui: &dyn Frontend) -> Result<(DeviceInfo, 
         bail!("{} ({}) can't run Slashplayed. {reason}", d.name, d.model);
     }
     if let Some(reason) = blocked_reason(&d) {
-        ui.say(&format!("{} ({}): {reason} The Classic games do.", d.name, d.model));
+        ui.say(&format!("{} ({}): {reason}", d.name, d.model));
     }
     ui.say(&format!("{} ({}, iOS {})", d.name, d.class, d.os));
     b.trust(&d, ui).await?;
@@ -1018,18 +1018,22 @@ mod tests {
         for d in [on("A", "iPhone", "iPhone14,5"), on("A", "iPad", "iPad8,1"), on("A", "iPad", "iPad14,1")] {
             let mut b = Fake { lists: vec![vec![d.clone()]], ..Default::default() };
             let e = install(&mut b, &Person::default(), &opts()).await.unwrap_err().to_string();
-            assert!(e.contains("Not supported: Slashplayed needs an"), "{e}");
+            assert!(e.contains("Not supported: Slashplayed needs"), "{e}");
             assert_eq!(b.calls(), ["kit"], "{}: nothing is asked of it", d.model);
             let mut b = Fake { lists: vec![vec![d.clone()]], installed: vec!["T1.slashplayed".into()], ..Default::default() };
             assert!(pair(&mut b, &Person::default(), &opts()).await.is_err(), "{}: paired anyway", d.model);
             assert!(b.calls().is_empty(), "{:?}", b.calls());
         }
-        for d in [on("A", "iPhone", "iPhone14,2"), on("A", "iPhone", "iPhone15,2"), on("A", "iPad", "iPad13,4"), on("A", "iPhone", ""),
-                  on("A", "iPhone", "iPhone99,1")] {
+        for d in [on("A", "iPhone", "iPhone13,3"), on("A", "iPhone", "iPhone13,4"), on("A", "iPhone", "iPhone14,2"),
+                  on("A", "iPhone", "iPhone15,2"), on("A", "iPad", "iPad13,4"), on("A", "iPhone", ""), on("A", "iPhone", "iPhone99,1")] {
             assert_eq!(unsupported_reason(&d), None, "{}", d.model);
         }
-        assert!(blocked_reason(&on("A", "iPhone", "iPhone14,2")).unwrap().starts_with("Retail and Forever don't run on 6 GB devices like this iPhone"));
-        assert!(blocked_reason(&on("A", "iPad", "iPad15,7")).unwrap().contains("this iPad"));
+        for model in ["iPhone13,3", "iPhone13,4", "iPhone14,2", "iPhone15,2"] {
+            assert_eq!(blocked_reason(&on("A", "iPhone", model)).as_deref(),
+                       Some("Retail doesn't run on 6 GB devices like this iPhone: it needs more memory than it gives one game."));
+        }
+        assert_eq!(blocked_reason(&on("A", "iPad", "iPad15,7")).as_deref(),
+                   Some("Retail doesn't run on 6 GB devices like this iPad: it needs more memory than it gives one game."));
         assert_eq!(blocked_reason(&on("A", "iPhone", "iPhone16,1")), None);
     }
 

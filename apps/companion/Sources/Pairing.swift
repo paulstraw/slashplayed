@@ -162,14 +162,14 @@ extension Device {
 
     /// freeSpaceNow, and whether its read of the app's data container found Slashplayed missing there
     /// (Device.AppMissing; lockdown's figure is still given), for the main window's idle heading.
-    func freeSpaceAndApp() async -> (free: FreeSpace?, appMissing: Bool) {
+    func freeSpaceAndApp(outrightOnly: Bool = false) async -> (free: FreeSpace?, appMissing: Bool) {
         var lockdown: Int64?
         if kind != .headset {
             let udid = udid
             lockdown = await Task.detached(operation: { Pairing.freeSpace(udid: udid) }).value
         }
         do {
-            return (FreeSpace.now(lockdown: lockdown, launcher: try await launcherFreeSpace()), false)
+            return (FreeSpace.now(lockdown: lockdown, launcher: try await launcherFreeSpace(), outrightOnly: outrightOnly), false)
         } catch {
             return (FreeSpace.now(lockdown: lockdown, launcher: nil), true)
         }

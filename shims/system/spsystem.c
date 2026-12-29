@@ -49,6 +49,29 @@
 #include <time.h>
 #include <unistd.h>
 
+#if TARGET_OS_IOS
+#include "spfileheap.h"
+
+static _Atomic bool sp_forever_heap_active;
+static size_t sp_forever_heap_limit_mib;
+
+// The launcher checks the device and the app's memory budget before preparing the pool.
+bool sp_prepare_forever_file_heap(void) {
+    if (sp_forever_heap_limit_mib) return true;
+    sp_forever_heap_limit_mib = sp_file_heap_start_profile(getenv("TMPDIR"));
+    return sp_forever_heap_limit_mib != 0;
+}
+
+bool sp_forever_memory_profile_active(void) {
+    return atomic_load_explicit(&sp_forever_heap_active, memory_order_relaxed);
+}
+
+void *sp_guest_malloc(size_t size) __asm__("_malloc");
+void *sp_guest_malloc(size_t size) {
+    return sp_file_heap_malloc(size, sp_forever_memory_profile_active());
+}
+#endif
+
 #define PAGE 0x4000
 
 extern void *sp_real_dlsym(void *handle, const char *sym);  // libspdl.dylib
@@ -95,6 +118,19 @@ __attribute__((visibility("default"))) void sp_set_client(const struct mach_head
     find_text(h, slide);
     text_w = alias;
     client_name = name;
+#if TARGET_OS_IOS
+    const char *flavor = getenv("SP_SYSTEM_FLAVOR");
+    const char *slash = name ? strrchr(name, '/') : NULL;
+    const char *client = slash ? slash + 1 : name;
+    bool active = sp_forever_heap_limit_mib && flavor && !strcmp(flavor, "_forever_") &&
+                  client && !strcmp(client, "wow-forever");
+    atomic_store_explicit(&sp_forever_heap_active, active, memory_order_relaxed);
+    if (active) {
+        size_t reserve = sp_forever_heap_limit_mib > SP_FILE_HEAP_MAX_MIB ? SP_FILE_HEAP_QUEUE_RESERVE_MIB : 0;
+        vlog("file heap: Forever low-memory worker buffers enabled (%zu MiB cap, %zu MiB queue reserve)\n",
+             sp_forever_heap_limit_mib, reserve);
+    }
+#endif
     vlog("client image %p (not dyld's), __TEXT %p+0x%lx, alias %p\n", (void *)h, (void *)text, text_len, (void *)alias);
 }
 
@@ -1368,6 +1404,10 @@ extern size_t os_proc_available_memory(void);
 static void *memory_watch(void *unused) {
     (void)unused;
     uint64_t last = 0;
+#if TARGET_OS_IOS
+    unsigned tick = 0;
+    size_t last_activity = 0, last_live = 0;
+#endif
     for (;;) {
         task_vm_info_data_t vm;
         mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
@@ -1377,6 +1417,24 @@ static void *memory_watch(void *unused) {
             vlog("memory: footprint %llu MB, %zu MB available\n", vm.phys_footprint >> 20,
                  os_proc_available_memory() >> 20);
         }
+#if TARGET_OS_IOS
+        if (sp_forever_memory_profile_active() && ++tick % 10 == 0) {
+            struct sp_file_heap_metrics metrics = sp_file_heap_get_metrics();
+            if (tick == 60 && !metrics.mapped && !metrics.fallbacks)
+                vlog("file heap: no matching allocations in the first minute (check again in the world)\n");
+            if (metrics.mapped + metrics.fallbacks != last_activity || metrics.live_bytes != last_live) {
+                last_live = metrics.live_bytes;
+                last_activity = metrics.mapped + metrics.fallbacks;
+                vlog("file heap: %zu total maps, %zu fallbacks, %zu MiB live, %zu MiB peak\n",
+                     metrics.mapped, metrics.fallbacks, metrics.live_bytes >> 20, metrics.peak_bytes >> 20);
+                struct sp_file_archive_metrics archives = sp_file_heap_get_archive_metrics();
+                struct sp_file_large_queue_metrics queue = sp_file_heap_get_large_queue_metrics();
+                vlog("file heap: archives %zu maps/%zu fallbacks, large queue %zu maps/%zu fallbacks\n",
+                     archives.queue_maps + archives.archive_worker_maps,
+                     archives.queue_fallbacks + archives.archive_worker_fallbacks, queue.maps, queue.fallbacks);
+            }
+        }
+#endif
         sleep(1);
     }
 }

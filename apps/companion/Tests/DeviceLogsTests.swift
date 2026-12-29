@@ -17,7 +17,7 @@ final class DeviceLogsTests: XCTestCase {
         XCTAssertEqual(summary, """
             == spconsole.log: 22:12:26 to 22:13:41
               2 stats lines: 69.1 fps average, 56.8 lowest 30 s, worst frame 252 ms, 20 frames over 50 ms
-              footprint peak 1577 MB, least left 6628 MB, thermal fair/serious
+              footprint peak 1577 MB, least left 6628 MB at 22:13:26, thermal fair/serious
               events:
                 22:12:26 [sp:system] lifecycle: launched
                 22:13:40 [sp:system] MEMORY warning
@@ -33,5 +33,28 @@ final class DeviceLogsTests: XCTestCase {
     func testNoStatsLines() {
         let summary = DeviceLogs.summarize("10:00:00 started\n", name: "spconsole.1.log")
         XCTAssertTrue(summary.hasPrefix("== spconsole.1.log: 10:00:00 to 10:00:00\n  no stats lines\n"), summary)
+    }
+
+    func testIncludesMemoryAndPoolSamplesBetweenFrameStats() {
+        let log = """
+            22:13:26 [sp:AppKit] stats: 50.0 fps, worst 250 ms, 2 over 50 ms | footprint 3596 MB (peak 3602), 500 MB left | thermal fair
+            22:13:34 [sp:System] file heap: 226 worker maps, 1 fallbacks, 1980 MiB live, 2230 MiB peak
+            22:13:35 [sp:System] file heap rejection: large-queue-quota-or-slots bytes=33554432 reserved_mib=2102 errno=12
+            22:13:36 [sp:System] file heap: 232 total maps, 2 fallbacks, 2000 MiB live, 2250 MiB peak
+            22:13:37 [sp:System] memory: footprint 4087 MB, 9 MB available
+            """
+        let summary = DeviceLogs.summarize(log, name: "spconsole.1.log")
+        XCTAssertTrue(summary.contains("footprint peak 4087 MB, least left 9 MB at 22:13:37, thermal fair"), summary)
+        XCTAssertTrue(summary.contains("file heap 2000 MiB live, 2250 MiB peak, 2 fallbacks at 22:13:36"), summary)
+        XCTAssertTrue(summary.contains("  events:\n    22:13:35 [sp:System] file heap rejection:"), summary)
+    }
+
+    func testIncludesMemoryWithoutFrameStats() {
+        let log = """
+            22:13:36 [sp:System] memory: footprint 4000 MB, 96 MB available
+            22:13:37 [sp:AppKit] lifecycle: thermal state changed | footprint 4080 MB (peak 4093), 16 MB left | thermal fair
+            """
+        let summary = DeviceLogs.summarize(log, name: "spconsole.1.log")
+        XCTAssertTrue(summary.contains("no stats lines\n  footprint peak 4093 MB, least left 16 MB at 22:13:37, thermal fair"), summary)
     }
 }

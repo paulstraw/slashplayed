@@ -210,6 +210,16 @@ static void dismiss(SPPatchController *screen, void (^pump)(double)) {
     [root.view becomeFirstResponder];
 }
 
+// Reuse the install screen's Back action when a game picked here cannot start.
+BOOL sp_show_launch_problem(NSString *problem, void (^*pump)(double)) {
+    SPPatchController *screen = present(pump, @"launch");
+    if (!screen) return NO;
+    [screen setHeading:@"Forever can't start" body:problem note:nil buttons:@[@"Back"]];
+    wait_for_choice(screen, *pump);
+    dismiss(screen, *pump);
+    return YES;
+}
+
 // ---- the patch drill
 
 // $SP_PATCH_DRILL rehearses a newer build without one on the CDN (or any file of Blizzard's in the test):

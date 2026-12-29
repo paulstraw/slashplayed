@@ -1,8 +1,7 @@
 import Foundation
 
-/// A device the client runs on (a Vision Pro, an M1-or-later iPad or the A17 Pro iPad mini, or an
-/// iPhone 15 Pro or later), and the client app's data container
-/// on it, through `xcrun devicectl`. The devices are the ones paired with this Mac (Device.paired). Each
+/// A device the client runs on and the client app's data container, through `xcrun devicectl`.
+/// The devices are the ones paired with this Mac (Device.paired). Each
 /// has its own platform (scripts/platform.sh's SP_PLATFORM), build (Paths.clientDir) and the games
 /// (flavors) the user chose to hold on it (File > Games on).
 struct Device: Identifiable, Hashable {
@@ -53,32 +52,31 @@ struct Device: Identifiable, Hashable {
     /// client uses (the A12X and A12Z iPad Pros): apps/client/devices.plist. apps/companion-rs words it the same.
     func unsupportedReason(model: String?) -> String? {
         guard !isSupported(model: model) else { return nil }
-        return kind == .iPhone ? "Not supported: Slashplayed needs an iPhone 13 Pro, an iPhone 14, or later."
+        return kind == .iPhone ? "Not supported: Slashplayed needs a 12 Pro or 13 Pro model, or an iPhone 14 or later."
             : "Not supported: Slashplayed needs an iPad with an M1 chip or later, the iPad (A16), or the A17 Pro iPad mini."
     }
 
-    /// The games this device's model can't run (Flavor.memory above 6 on a 6 GB model, isSixGB: Retail and
-    /// Forever), which the companion won't install or play there; empty for every other model and an unknown one.
+    /// Games whose memory requirement exceeds 6 GB. Forever has a low-memory profile on these devices.
     func blockedFlavors(model: String?) -> [Flavor] {
-        Self.isSixGB(model: model) ? Flavor.allCases.filter { ($0.memory ?? 0) > 6 } : []
+        guard Self.isSixGB(model: model) else { return [] }
+        return Flavor.allCases.filter { ($0.memory ?? 0) > 6 && $0 != .forever }
     }
 
     /// Why blockedFlavors are blocked, as Settings and onboarding word it under the games; nil when none
-    /// are. apps/companion-rs words it the same. Forever ran out of memory entering the world on an iPhone
-    /// 13 Pro at every setting (docs/internals/shims.md).
+    /// are. apps/companion-rs words it the same.
     func blockedReason(model: String?) -> String? {
         let blocked = blockedFlavors(model: model)
         guard !blocked.isEmpty else { return nil }
         let names = blocked.map(\.name)
         let list = names.count == 1 ? names[0] : names.dropLast().joined(separator: ", ") + " and " + names.last!
-        return "\(list) don't run on 6 GB devices like this \(noun): they need more memory than it gives one game."
+        let (verb, reason) = names.count == 1 ? ("doesn't", "it needs") : ("don't", "they need")
+        return "\(list) \(verb) run on 6 GB devices like this \(noun): \(reason) more memory than it gives one game."
     }
 
-    /// What onboarding and the companion's log say about a 6 GB model (isSixGB): the Classic games are only
-    /// tested on one. Nil for every other model. It doesn't stop anything.
+    /// Onboarding and the log call out the profile here. The launcher checks the actual app memory limit.
     func untestedNote(model: String?) -> String? {
         guard Self.isSixGB(model: model) else { return nil }
-        return "Only partly tested: Slashplayed has been played on one 6 GB device, an iPhone 13 Pro (Classic Era). Please tell us how it goes with Help > Report an Issue… and the zip from Help > Export Diagnostics…."
+        return "Forever on this \(noun) needs about 4 GiB of app memory and 4 GiB of free storage. The profile has only been tested on iPad (A16)."
     }
 
     /// The device an action works on: `target` (the one it was started for), else `pin` (the Device menu's
@@ -517,12 +515,11 @@ struct Device: Identifiable, Hashable {
     /// iPad (A16), and the A17 Pro iPad mini. True for an unknown model, so only a known older one is refused.
     static func isSupportedIPad(model: String?) -> Bool { supports(rules.iPad, prefix: "iPad", model: model) }
 
-    /// Whether an iPhone model (productType) can run the client (devices.plist): the iPhone 13 Pro, the
-    /// iPhone 14, and later. True for an unknown model, as isSupportedIPad.
+    /// Whether an iPhone model (productType) can run the client (devices.plist): the 12 Pro and 13 Pro
+    /// models and the iPhone 14 or later. True for an unknown model, as isSupportedIPad.
     static func isSupportedIPhone(model: String?) -> Bool { supports(rules.iPhone, prefix: "iPhone", model: model) }
 
-    /// The 6 GB models (devices.plist's sixGB), which play the Classic games and not Retail or Forever
-    /// (blockedFlavors).
+    /// The 6 GB models (devices.plist's sixGB), which use the low-memory profile for Forever.
     static func isSixGB(model: String?) -> Bool { model.map(rules.sixGB.contains) ?? false }
 
     /// The M1 iPads, which share iPad13 with A14 iPads that can't run the client (devices.plist's iPad also).
@@ -687,7 +684,9 @@ struct FreeSpace: Equatable {
     /// space iOS could clear at the last start (it changes slowly; within ~3 GB of Settings on the iPhone,
     /// 2026-10-28). Without lockdown's, the launcher's own; without the launcher's difference (it hasn't
     /// started there, or an older launcher wrote one line), lockdown's, as a floor.
-    static func now(lockdown: Int64?, launcher: Launcher?) -> FreeSpace? {
+    static func now(lockdown: Int64?, launcher: Launcher?, outrightOnly: Bool = false) -> FreeSpace? {
+        // The file heap preallocates disk blocks and cannot count on iOS clearing caches.
+        if outrightOnly { return (lockdown ?? launcher?.outright).map { FreeSpace(bytes: $0) } }
         guard let lockdown else { return launcher.map { FreeSpace(bytes: $0.free) } }
         guard let launcher, let outright = launcher.outright else { return FreeSpace(bytes: lockdown, atLeast: true) }
         return FreeSpace(bytes: lockdown + max(0, launcher.free - outright))

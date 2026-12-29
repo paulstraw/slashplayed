@@ -187,7 +187,7 @@ final class ClientAssemblyTests: XCTestCase {
         let files = Set(try FileManager.default.subpathsOfDirectory(atPath: app.path))
         XCTAssertEqual(files, Set<String>(["slashplayed", "Frameworks", "Frameworks/libspAppKit.dylib", "Assets.car", "Info.plist",
                               "sproots.plist", "PlugIns", "PlugIns/SPJitHelper.appex", "PlugIns/SPJitHelper.appex/SPJitHelper",
-                              "PlugIns/SPJitHelper.appex/Info.plist", "flavors.plist", "wow.icns",
+                              "PlugIns/SPJitHelper.appex/Info.plist", "flavors.plist", "devices.plist", "wow.icns",
                               "exports.json", "rewrite-map.txt", "licenses",
                               "licenses/idevice.txt", "licenses/rust-std.html", "licenses/spapple.txt", "licenses/goodmountain.txt",
                               "Goodmountain-Regular.otf", "addons", "addons/SPMovie", "addons/SPHover",
@@ -245,6 +245,13 @@ final class ClientAssemblyTests: XCTestCase {
         XCTAssertEqual(tunnelEntitlements[Signing.networkExtension] as? [String], ["packet-tunnel-provider"])
         XCTAssertNil(tunnelEntitlements["com.apple.developer.kernel.increased-memory-limit"])
         XCTAssertEqual(try XCTUnwrap(NSDictionary(contentsOf: ents))[Signing.networkExtension] as? [String], ["packet-tunnel-provider"])
+
+        try await ClientAssembly.assemble(app: app, platform: .ios, platformResources: res, templates: templates,
+                                          addons: Self.repo.appending(path: "addon"), team: "ABCDE12345",
+                                          bundleID: "ABCDE12345.slashplayed", entitlements: ents, helperEntitlements: helperEnts)
+        // The iOS launcher uses the same model catalogue as the companions.
+        XCTAssertEqual(try Data(contentsOf: app.appending(path: "devices.plist")),
+                       try Data(contentsOf: templates.appending(path: "devices.plist")))
     }
 
     /// The stamp ClientBuild makes from the patch service's version row is the one seed-client.sh makes from an

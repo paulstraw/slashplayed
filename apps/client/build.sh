@@ -1,7 +1,7 @@
 #!/bin/sh
 # The device app, as the companion assembles it (apps/companion/Sources/ClientAssembly.swift) but with no
 # game in it: the launcher (launcher.m, the main executable, slashplayed), the on-device JIT helper
-# (PlugIns/SPJitHelper.appex, build-helper.sh), the loopback VPN (PlugIns/SPTunnel.appex, build-tunnel.sh), the shims, and what the launcher reads (flavors.plist, the
+# (PlugIns/SPJitHelper.appex, build-helper.sh), the loopback VPN (PlugIns/SPTunnel.appex, build-tunnel.sh), the shims, and what the launcher reads (flavors.plist, devices.plist, the
 # shims' exports.json and rewrite-map.txt, the addons, the licenses), signed and installed. The app carries no
 # game client and ships no Blizzard bytes: each game's client is its unchanged arm64 slice in the app's data
 # container, Library/spgames/wow-<flavor>, which the launcher loads with spguest. seed-client.sh copies the
@@ -74,8 +74,8 @@ cp ../../work/spapple/$SP_PLATFORM/licenses/spapple.txt "$APP"/licenses/
 cp ../../work/fonts/LICENSE.md "$APP"/licenses/goodmountain.txt
 cp ../../work/fonts/Goodmountain-Regular.otf "$APP"/
 sp_plist Info.plist "$APP"/Info.plist $BUNDLE_ID
-# The flavors' names (the start screen, spstart.m) and Battle.net's arguments (launcher.m).
-cp flavors.plist "$APP"/
+# The flavors' names, launch arguments, and the 6 GB device catalogue (launcher.m).
+cp flavors.plist devices.plist "$APP"/
 # The addons, which the launcher puts in each game's folder before it loads (spcdn.m's sp_addons_place:
 # SPMovie everywhere, SPHover on the headset, SPKeyboard on the iPad and iPhone). All on both platforms, as
 # the companion's ClientAssembly bundles them: the launcher decides.

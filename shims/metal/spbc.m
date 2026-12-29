@@ -17,6 +17,8 @@
 #include "spbcdecode.c"
 
 static const void *sp_bc_key = &sp_bc_key;
+static BOOL sp_bc_trim_top_mip;
+static _Atomic uint64_t sp_bc_trimmed;
 
 // Rides on each fallback texture (an associated object, so it goes with the texture): the BC format the
 // client asked for, and the live totals the log reports.
@@ -24,12 +26,15 @@ static const void *sp_bc_key = &sp_bc_key;
 @public
     MTLPixelFormat bc;
     uint64_t bytes, bcBytes;
+    unsigned drop;
+    BOOL noRetainedMips;
 }
 @end
 static _Atomic int64_t sp_bc_live, sp_bc_live_bytes, sp_bc_live_bc_bytes;
 static _Atomic uint64_t sp_bc_made;
 @implementation SPBCTexture
 - (void)dealloc {
+    if (bc == MTLPixelFormatInvalid) return;
     sp_bc_live--;
     sp_bc_live_bytes -= bytes;
     sp_bc_live_bc_bytes -= bcBytes;
@@ -78,18 +83,49 @@ static void sp_bc_note(MTLPixelFormat bc) {  // each BC format's first texture, 
                     .UTF8String);
 }
 
+// Halving Forever's map tiles stretches the last row and column over the rest
+// of each tile. The observed base and overlay chains stop
+// when the shorter side reaches one BC block. Metal doesn't identify the asset.
+static BOOL sp_bc_map_tile_shape(MTLTextureDescriptor *desc) {
+    NSUInteger w = desc.width, h = desc.height;
+    return (desc.pixelFormat == MTLPixelFormatBC1_RGBA || desc.pixelFormat == MTLPixelFormatBC3_RGBA) &&
+           desc.storageMode == MTLStorageModePrivate && desc.usage == MTLTextureUsageShaderRead &&
+           (w == 128 || w == 256) && (h == 128 || h == 256) &&
+           desc.mipmapLevelCount == (MIN(w, h) == 128 ? 6 : 7);
+}
+
+static unsigned sp_bc_desc_drop(MTLTextureDescriptor *desc) {
+    if (!sp_bc_trim_top_mip || desc.textureType != MTLTextureType2D ||
+        desc.pixelFormat < MTLPixelFormatBC1_RGBA || desc.pixelFormat > MTLPixelFormatBC3_RGBA_sRGB ||
+        (desc.usage & (MTLTextureUsageRenderTarget | MTLTextureUsageShaderWrite))) return 0;
+    return desc.width >= 128 && desc.height >= 128 && desc.mipmapLevelCount > 1 && !sp_bc_map_tile_shape(desc);
+}
+
 // The descriptor to create with: a copy in the stored format, or the client's own when it isn't BC.
-static MTLTextureDescriptor *sp_bc_desc(MTLTextureDescriptor *desc) {
+static NS_RETURNS_RETAINED MTLTextureDescriptor *sp_bc_desc(MTLTextureDescriptor *desc) {
     if (!sp_bc_is_bc(desc.pixelFormat)) return desc;
     MTLTextureDescriptor *d = [desc copy];
     d.pixelFormat = sp_bc_stored(desc.pixelFormat, (desc.usage & MTLTextureUsagePixelFormatView) != 0);
+    unsigned drop = sp_bc_desc_drop(desc);
+    d.width >>= drop;
+    d.height >>= drop;
+    d.mipmapLevelCount -= drop;
     return d;
 }
 
-static id sp_bc_tag(id<MTLTexture> tex, MTLPixelFormat bc) {
-    if (!tex || !sp_bc_is_bc(bc)) return tex;
+static NS_RETURNS_RETAINED id sp_bc_tag(id<MTLTexture> tex, MTLPixelFormat bc, unsigned drop, BOOL noRetainedMips) {
+    BOOL fallback = sp_bc_is_bc(bc);
+    if (!tex || (!fallback && !drop && !noRetainedMips)) return tex;
     SPBCTexture *info = [SPBCTexture new];
-    info->bc = bc;
+    info->bc = fallback ? bc : MTLPixelFormatInvalid;
+    info->drop = drop;
+    info->noRetainedMips = noRetainedMips;
+    if (!fallback) {
+        // A view in the backing format still needs level translation, but its uploads are no longer BC.
+        objc_setAssociatedObject(tex, sp_bc_key, info, OBJC_ASSOCIATION_RETAIN);
+        return tex;
+    }
+    if (drop && !tex.parentTexture) sp_bc_trimmed++;
     if (!tex.parentTexture) {  // views share their parent's memory
         info->bytes = tex.allocatedSize;
         info->bcBytes = info->bytes * sp_bc_block_size(bc) / 16 / sp_bc_stored_size(tex.pixelFormat);
@@ -100,13 +136,30 @@ static id sp_bc_tag(id<MTLTexture> tex, MTLPixelFormat bc) {
     int64_t b = (sp_bc_live_bytes += info->bytes), o = (sp_bc_live_bc_bytes += info->bcBytes);
     uint64_t n = ++sp_bc_made;
     if (n == 1 || n % 1000 == 0)
-        sp_stub_log([NSString stringWithFormat:@"bc: %llu BC textures made, %lld live: %lld MB uncompressed (%lld MB as BC)",
-                     n, (long long)sp_bc_live, (long long)(b >> 20), (long long)(o >> 20)].UTF8String);
+        sp_stub_log([NSString stringWithFormat:@"bc: %llu BC textures made, %lld live: %lld MB uncompressed (%lld MB as BC), %llu mip-trimmed",
+                     n, (long long)sp_bc_live, (long long)(b >> 20), (long long)(o >> 20), (uint64_t)sp_bc_trimmed].UTF8String);
     return tex;
 }
 static MTLPixelFormat sp_bc_of(id tex) {
     SPBCTexture *info = tex ? objc_getAssociatedObject(tex, sp_bc_key) : nil;
     return info ? info->bc : MTLPixelFormatInvalid;
+}
+
+static unsigned sp_bc_texture_drop(id tex) {
+    SPBCTexture *info = tex ? objc_getAssociatedObject(tex, sp_bc_key) : nil;
+    return info ? info->drop : 0;
+}
+
+static BOOL sp_bc_no_retained_mips(id tex) {
+    SPBCTexture *info = tex ? objc_getAssociatedObject(tex, sp_bc_key) : nil;
+    return info && info->noRetainedMips;
+}
+
+static BOOL sp_bc_map_mip(id tex, NSUInteger level, NSUInteger *mapped) {
+    unsigned drop = sp_bc_texture_drop(tex);
+    if (level < drop || sp_bc_no_retained_mips(tex)) return NO;
+    *mapped = level - drop;
+    return YES;
 }
 
 // Decodes a region of BC blocks into texels of `tex`'s stored format, splitting tall regions across
@@ -133,39 +186,58 @@ static void sp_bc_unsupported(const char *what) {
 }
 
 // ---- texture creation (device, heap, views)
-static id (*sp_bc_dev_new_orig)(id, SEL, MTLTextureDescriptor *);
-static id sp_bc_dev_new(id self, SEL _cmd, MTLTextureDescriptor *desc) {
-    return sp_bc_tag(sp_bc_dev_new_orig(self, _cmd, sp_bc_desc(desc)), desc.pixelFormat);
+// The new-family selectors return a retained object. Preserve that convention
+// on both sides of the hook so a streaming thread does not defer a GPU resource release.
+static id (*sp_bc_dev_new_orig)(id, SEL, MTLTextureDescriptor *) NS_RETURNS_RETAINED;
+static NS_RETURNS_RETAINED id sp_bc_dev_new(id self, SEL _cmd, MTLTextureDescriptor *desc) {
+    id<MTLTexture> tex = sp_bc_dev_new_orig(self, _cmd, sp_bc_desc(desc));
+    return sp_bc_tag(tex, desc.pixelFormat, sp_bc_desc_drop(desc), NO);
 }
 static MTLSizeAndAlign (*sp_bc_dev_size_orig)(id, SEL, MTLTextureDescriptor *);
 static MTLSizeAndAlign sp_bc_dev_size(id self, SEL _cmd, MTLTextureDescriptor *desc) {
     return sp_bc_dev_size_orig(self, _cmd, sp_bc_desc(desc));
 }
-static id (*sp_bc_heap_new_orig)(id, SEL, MTLTextureDescriptor *);
-static id sp_bc_heap_new(id self, SEL _cmd, MTLTextureDescriptor *desc) {
-    return sp_bc_tag(sp_bc_heap_new_orig(self, _cmd, sp_bc_desc(desc)), desc.pixelFormat);
+static id (*sp_bc_heap_new_orig)(id, SEL, MTLTextureDescriptor *) NS_RETURNS_RETAINED;
+static NS_RETURNS_RETAINED id sp_bc_heap_new(id self, SEL _cmd, MTLTextureDescriptor *desc) {
+    return sp_bc_tag(sp_bc_heap_new_orig(self, _cmd, sp_bc_desc(desc)), desc.pixelFormat, sp_bc_desc_drop(desc), NO);
 }
-static id (*sp_bc_heap_new_at_orig)(id, SEL, MTLTextureDescriptor *, NSUInteger);
-static id sp_bc_heap_new_at(id self, SEL _cmd, MTLTextureDescriptor *desc, NSUInteger offset) {
-    return sp_bc_tag(sp_bc_heap_new_at_orig(self, _cmd, sp_bc_desc(desc), offset), desc.pixelFormat);
+static id (*sp_bc_heap_new_at_orig)(id, SEL, MTLTextureDescriptor *, NSUInteger) NS_RETURNS_RETAINED;
+static NS_RETURNS_RETAINED id sp_bc_heap_new_at(id self, SEL _cmd, MTLTextureDescriptor *desc, NSUInteger offset) {
+    return sp_bc_tag(sp_bc_heap_new_at_orig(self, _cmd, sp_bc_desc(desc), offset), desc.pixelFormat, sp_bc_desc_drop(desc), NO);
 }
 // A view in a BC format, of a fallback texture: the stored format that matches its parent's.
 static MTLPixelFormat sp_bc_view_format(id<MTLTexture> tex, MTLPixelFormat f) {
     if (!sp_bc_is_bc(f) || !sp_bc_of(tex)) return f;
     return sp_bc_stored(f, tex.pixelFormat != MTLPixelFormatBGR5A1Unorm);
 }
-static id (*sp_bc_view_orig)(id, SEL, MTLPixelFormat);
-static id sp_bc_view(id self, SEL _cmd, MTLPixelFormat f) {
-    return sp_bc_tag(sp_bc_view_orig(self, _cmd, sp_bc_view_format(self, f)), f);
+static id (*sp_bc_view_orig)(id, SEL, MTLPixelFormat) NS_RETURNS_RETAINED;
+static NS_RETURNS_RETAINED id sp_bc_view(id self, SEL _cmd, MTLPixelFormat f) {
+    return sp_bc_tag(sp_bc_view_orig(self, _cmd, sp_bc_view_format(self, f)), f,
+                     sp_bc_texture_drop(self), sp_bc_no_retained_mips(self));
 }
-static id (*sp_bc_view_range_orig)(id, SEL, MTLPixelFormat, MTLTextureType, NSRange, NSRange);
-static id sp_bc_view_range(id self, SEL _cmd, MTLPixelFormat f, MTLTextureType type, NSRange levels, NSRange slices) {
-    return sp_bc_tag(sp_bc_view_range_orig(self, _cmd, sp_bc_view_format(self, f), type, levels, slices), f);
+// Views into the dropped prefix share the first retained level; other ranges keep the retained intersection.
+static NSRange sp_bc_view_levels(NSRange original, unsigned drop) {
+    NSUInteger start = original.location > drop ? original.location - drop : 0;
+    NSUInteger end = NSMaxRange(original) > drop ? NSMaxRange(original) - drop : 1;
+    return NSMakeRange(start, end - start);
 }
-static id (*sp_bc_view_swizzle_orig)(id, SEL, MTLPixelFormat, MTLTextureType, NSRange, NSRange, MTLTextureSwizzleChannels);
-static id sp_bc_view_swizzle(id self, SEL _cmd, MTLPixelFormat f, MTLTextureType type, NSRange levels, NSRange slices,
+
+static id (*sp_bc_view_range_orig)(id, SEL, MTLPixelFormat, MTLTextureType, NSRange, NSRange) NS_RETURNS_RETAINED;
+static NS_RETURNS_RETAINED id sp_bc_view_range(id self, SEL _cmd, MTLPixelFormat f, MTLTextureType type, NSRange levels, NSRange slices) {
+    unsigned drop = sp_bc_texture_drop(self);
+    NSRange mapped = drop ? sp_bc_view_levels(levels, drop) : levels;
+    return sp_bc_tag(sp_bc_view_range_orig(self, _cmd, sp_bc_view_format(self, f), type, mapped, slices), f,
+                     levels.location < drop ? drop - (unsigned)levels.location : 0,
+                     sp_bc_no_retained_mips(self) || NSMaxRange(levels) <= drop);
+}
+static id (*sp_bc_view_swizzle_orig)(id, SEL, MTLPixelFormat, MTLTextureType, NSRange, NSRange, MTLTextureSwizzleChannels) NS_RETURNS_RETAINED;
+static NS_RETURNS_RETAINED id sp_bc_view_swizzle(id self, SEL _cmd, MTLPixelFormat f, MTLTextureType type, NSRange levels, NSRange slices,
                              MTLTextureSwizzleChannels swizzle) {
-    return sp_bc_tag(sp_bc_view_swizzle_orig(self, _cmd, sp_bc_view_format(self, f), type, levels, slices, swizzle), f);
+    unsigned drop = sp_bc_texture_drop(self);
+    NSRange mapped = drop ? sp_bc_view_levels(levels, drop) : levels;
+    return sp_bc_tag(sp_bc_view_swizzle_orig(self, _cmd, sp_bc_view_format(self, f), type, mapped, slices, swizzle), f,
+                     levels.location < drop ? drop - (unsigned)levels.location : 0,
+                     sp_bc_no_retained_mips(self) || NSMaxRange(levels) <= drop);
 }
 
 // ---- uploads and readback through the texture
@@ -181,6 +253,9 @@ static void sp_bc_replace(id<MTLTexture> tex, MTLRegion r, const void *bytes, NS
 }
 static void (*sp_bc_replace_region_orig)(id, SEL, MTLRegion, NSUInteger, const void *, NSUInteger);
 static void sp_bc_replace_region(id self, SEL _cmd, MTLRegion r, NSUInteger level, const void *bytes, NSUInteger bpr) {
+    NSUInteger mapped;
+    if (!sp_bc_map_mip(self, level, &mapped)) return;
+    level = mapped;
     sp_bc_replace(self, r, bytes, bpr, 0, ^(const void *b, NSUInteger p, NSUInteger i) {
         sp_bc_replace_region_orig(self, _cmd, r, level, b, p);
     });
@@ -188,6 +263,9 @@ static void sp_bc_replace_region(id self, SEL _cmd, MTLRegion r, NSUInteger leve
 static void (*sp_bc_replace_slice_orig)(id, SEL, MTLRegion, NSUInteger, NSUInteger, const void *, NSUInteger, NSUInteger);
 static void sp_bc_replace_slice(id self, SEL _cmd, MTLRegion r, NSUInteger level, NSUInteger slice, const void *bytes,
                                 NSUInteger bpr, NSUInteger bpi) {
+    NSUInteger mapped;
+    if (!sp_bc_map_mip(self, level, &mapped)) return;
+    level = mapped;
     sp_bc_replace(self, r, bytes, bpr, bpi, ^(const void *b, NSUInteger p, NSUInteger i) {
         sp_bc_replace_slice_orig(self, _cmd, r, level, slice, b, p, i);
     });
@@ -195,13 +273,17 @@ static void sp_bc_replace_slice(id self, SEL _cmd, MTLRegion r, NSUInteger level
 static void (*sp_bc_get_orig)(id, SEL, void *, NSUInteger, MTLRegion, NSUInteger);
 static void sp_bc_get(id self, SEL _cmd, void *bytes, NSUInteger bpr, MTLRegion r, NSUInteger level) {
     if (sp_bc_of(self)) return sp_bc_unsupported("getBytes");
-    sp_bc_get_orig(self, _cmd, bytes, bpr, r, level);
+    NSUInteger mapped;
+    if (sp_bc_map_mip(self, level, &mapped))
+        sp_bc_get_orig(self, _cmd, bytes, bpr, r, mapped);
 }
 static void (*sp_bc_get_slice_orig)(id, SEL, void *, NSUInteger, NSUInteger, MTLRegion, NSUInteger, NSUInteger);
 static void sp_bc_get_slice(id self, SEL _cmd, void *bytes, NSUInteger bpr, NSUInteger bpi, MTLRegion r,
                             NSUInteger level, NSUInteger slice) {
     if (sp_bc_of(self)) return sp_bc_unsupported("getBytes");
-    sp_bc_get_slice_orig(self, _cmd, bytes, bpr, bpi, r, level, slice);
+    NSUInteger mapped;
+    if (sp_bc_map_mip(self, level, &mapped))
+        sp_bc_get_slice_orig(self, _cmd, bytes, bpr, bpi, r, mapped, slice);
 }
 
 // ---- blit copies. A copy from a buffer into a fallback texture copies from a buffer of decoded
@@ -224,18 +306,19 @@ static void sp_bc_fill(SPBCPending *p) {
     sp_bc_decode(p->bc, p->stored, src + p->offset, p->bpr, p->bpi, p->dst.contents, p->dbpr, p->dbpi, p->size);
 }
 
-// The buffer to copy from instead, and the bytes per row and image to copy with; nil when the
-// destination isn't a fallback texture.
+// The buffer to copy from instead, and the bytes per row and image to copy with.
 static SPBCPending *sp_bc_blit(id encoder, id<MTLBuffer> src, NSUInteger offset, NSUInteger bpr, NSUInteger bpi,
-                               MTLSize size, id<MTLTexture> tex) {
-    MTLPixelFormat bc = sp_bc_of(tex);
-    if (!bc) return nil;
+                               MTLSize size, id<MTLTexture> tex, MTLPixelFormat bc) {
     SPBCPending *p = [SPBCPending new];
     p->src = src, p->offset = offset, p->bpr = bpr, p->bpi = bpi, p->size = size, p->bc = bc;
     p->stored = tex.pixelFormat;
     p->dbpr = size.width * sp_bc_stored_size(p->stored);
     p->dbpi = p->dbpr * size.height;
     p->dst = [tex.device newBufferWithLength:MAX(p->dbpi * size.depth, 16) options:MTLResourceStorageModeShared];
+    if (!p->dst || !p->dst.contents) {
+        SP_LOG_ONCE("bc: couldn't allocate a staging buffer, skipped the upload");
+        return nil;
+    }
     id cb = objc_getAssociatedObject(encoder, sp_bc_cb_key);
     NSMutableArray *pending = cb ? objc_getAssociatedObject(cb, sp_bc_pending_key) : nil;
     if (!pending) {  // no command buffer known: decode now, and keep the buffer a while for the GPU
@@ -250,31 +333,131 @@ static SPBCPending *sp_bc_blit(id encoder, id<MTLBuffer> src, NSUInteger offset,
 static void (*sp_bc_copy_orig)(id, SEL, id, NSUInteger, NSUInteger, NSUInteger, MTLSize, id, NSUInteger, NSUInteger, MTLOrigin);
 static void sp_bc_copy(id self, SEL _cmd, id src, NSUInteger offset, NSUInteger bpr, NSUInteger bpi, MTLSize size,
                        id tex, NSUInteger slice, NSUInteger level, MTLOrigin origin) {
-    SPBCPending *p = sp_bc_blit(self, src, offset, bpr, bpi, size, tex);
+    NSUInteger mapped;
+    if (!sp_bc_map_mip(tex, level, &mapped)) return;
+    level = mapped;
+    MTLPixelFormat bc = sp_bc_of(tex);
+    if (!bc) return sp_bc_copy_orig(self, _cmd, src, offset, bpr, bpi, size, tex, slice, level, origin);
+    SPBCPending *p = sp_bc_blit(self, src, offset, bpr, bpi, size, tex, bc);
     if (p) sp_bc_copy_orig(self, _cmd, p->dst, 0, p->dbpr, size.depth > 1 ? p->dbpi : 0, size, tex, slice, level, origin);
-    else sp_bc_copy_orig(self, _cmd, src, offset, bpr, bpi, size, tex, slice, level, origin);
 }
 static void (*sp_bc_copy_opt_orig)(id, SEL, id, NSUInteger, NSUInteger, NSUInteger, MTLSize, id, NSUInteger, NSUInteger,
                                    MTLOrigin, MTLBlitOption);
 static void sp_bc_copy_opt(id self, SEL _cmd, id src, NSUInteger offset, NSUInteger bpr, NSUInteger bpi, MTLSize size,
                            id tex, NSUInteger slice, NSUInteger level, MTLOrigin origin, MTLBlitOption options) {
-    SPBCPending *p = sp_bc_blit(self, src, offset, bpr, bpi, size, tex);
+    NSUInteger mapped;
+    if (!sp_bc_map_mip(tex, level, &mapped)) return;
+    level = mapped;
+    MTLPixelFormat bc = sp_bc_of(tex);
+    if (!bc) return sp_bc_copy_opt_orig(self, _cmd, src, offset, bpr, bpi, size, tex, slice, level, origin, options);
+    SPBCPending *p = sp_bc_blit(self, src, offset, bpr, bpi, size, tex, bc);
     if (p) sp_bc_copy_opt_orig(self, _cmd, p->dst, 0, p->dbpr, size.depth > 1 ? p->dbpi : 0, size, tex, slice, level,
                                origin, options);
-    else sp_bc_copy_opt_orig(self, _cmd, src, offset, bpr, bpi, size, tex, slice, level, origin, options);
 }
 static void (*sp_bc_read_orig)(id, SEL, id, NSUInteger, NSUInteger, MTLOrigin, MTLSize, id, NSUInteger, NSUInteger, NSUInteger);
 static void sp_bc_read(id self, SEL _cmd, id tex, NSUInteger slice, NSUInteger level, MTLOrigin origin, MTLSize size,
                        id dst, NSUInteger offset, NSUInteger bpr, NSUInteger bpi) {
     if (sp_bc_of(tex)) return sp_bc_unsupported("a blit copy to a buffer");
-    sp_bc_read_orig(self, _cmd, tex, slice, level, origin, size, dst, offset, bpr, bpi);
+    NSUInteger mapped;
+    if (sp_bc_map_mip(tex, level, &mapped))
+        sp_bc_read_orig(self, _cmd, tex, slice, mapped, origin, size, dst, offset, bpr, bpi);
 }
 static void (*sp_bc_read_opt_orig)(id, SEL, id, NSUInteger, NSUInteger, MTLOrigin, MTLSize, id, NSUInteger, NSUInteger,
                                    NSUInteger, MTLBlitOption);
 static void sp_bc_read_opt(id self, SEL _cmd, id tex, NSUInteger slice, NSUInteger level, MTLOrigin origin, MTLSize size,
                            id dst, NSUInteger offset, NSUInteger bpr, NSUInteger bpi, MTLBlitOption options) {
     if (sp_bc_of(tex)) return sp_bc_unsupported("a blit copy to a buffer");
-    sp_bc_read_opt_orig(self, _cmd, tex, slice, level, origin, size, dst, offset, bpr, bpi, options);
+    NSUInteger mapped;
+    if (sp_bc_map_mip(tex, level, &mapped))
+        sp_bc_read_opt_orig(self, _cmd, tex, slice, mapped, origin, size, dst, offset, bpr, bpi, options);
+}
+
+// Whole-texture copies can call the range API inside Metal, and a range can call the region API.
+// Those internal calls already use physical mip levels, so only translate on entry from the client.
+static _Thread_local BOOL sp_bc_copying_physical_mips;
+
+static void (*sp_bc_copy_region_orig)(id, SEL, id, NSUInteger, NSUInteger, MTLOrigin, MTLSize, id, NSUInteger,
+                                      NSUInteger, MTLOrigin);
+static void sp_bc_copy_region(id self, SEL cmd, id src, NSUInteger srcSlice, NSUInteger srcLevel, MTLOrigin srcOrigin,
+                              MTLSize size, id dst, NSUInteger dstSlice, NSUInteger dstLevel, MTLOrigin dstOrigin) {
+    BOOL physical = sp_bc_copying_physical_mips;
+    if (!physical) {
+        unsigned srcDrop = sp_bc_texture_drop(src), dstDrop = sp_bc_texture_drop(dst);
+        if (srcLevel < srcDrop || dstLevel < dstDrop || sp_bc_no_retained_mips(src) || sp_bc_no_retained_mips(dst)) {
+            SP_LOG_ONCE("bc: skipped a texture blit involving a dropped mip");
+            return;
+        }
+        srcLevel -= srcDrop;
+        dstLevel -= dstDrop;
+    }
+    sp_bc_copying_physical_mips = YES;
+    @try {
+        sp_bc_copy_region_orig(self, cmd, src, srcSlice, srcLevel, srcOrigin, size, dst, dstSlice, dstLevel, dstOrigin);
+    } @finally {
+        sp_bc_copying_physical_mips = physical;
+    }
+}
+
+static void (*sp_bc_copy_range_orig)(id, SEL, id, NSUInteger, NSUInteger, id, NSUInteger, NSUInteger, NSUInteger, NSUInteger);
+static void sp_bc_copy_range(id self, SEL cmd, id src, NSUInteger srcSlice, NSUInteger srcLevel, id dst,
+                             NSUInteger dstSlice, NSUInteger dstLevel, NSUInteger sliceCount, NSUInteger levelCount) {
+    BOOL physical = sp_bc_copying_physical_mips;
+    if (!physical) {
+        if (sp_bc_no_retained_mips(src) || sp_bc_no_retained_mips(dst)) return;
+        unsigned srcDrop = sp_bc_texture_drop(src), dstDrop = sp_bc_texture_drop(dst);
+        NSUInteger srcMissing = srcLevel < srcDrop ? srcDrop - srcLevel : 0;
+        NSUInteger dstMissing = dstLevel < dstDrop ? dstDrop - dstLevel : 0;
+        NSUInteger skip = MAX(srcMissing, dstMissing);
+        // A caller copying the whole chain can ask both backing textures for
+        // their already reduced level count. Do not lose the smallest mip twice.
+        // A one-level request at zero still refers to the discarded level.
+        BOOL wholeBacking = srcDrop && srcDrop == dstDrop && !srcLevel && !dstLevel && levelCount > 1 &&
+                            levelCount == [src mipmapLevelCount] && levelCount == [dst mipmapLevelCount] &&
+                            [src width] == [dst width] && [src height] == [dst height];
+        if (skip && !wholeBacking) {
+            SP_LOG_ONCE("bc: excluded dropped mip pairs from a texture blit range");
+            if (skip >= levelCount) return;
+            levelCount -= skip;
+        }
+        srcLevel = srcLevel + skip - srcDrop;
+        dstLevel = dstLevel + skip - dstDrop;
+    }
+    sp_bc_copying_physical_mips = YES;
+    @try {
+        sp_bc_copy_range_orig(self, cmd, src, srcSlice, srcLevel, dst, dstSlice, dstLevel, sliceCount, levelCount);
+    } @finally {
+        sp_bc_copying_physical_mips = physical;
+    }
+}
+
+static BOOL sp_bc_has_base_size(id<MTLTexture> tex, id<MTLTexture> base) {
+    NSUInteger width = tex.width, height = tex.height, depth = tex.depth;
+    NSUInteger baseWidth = base.width, baseHeight = base.height, baseDepth = base.depth;
+    for (NSUInteger level = 0; level < tex.mipmapLevelCount; ++level) {
+        if (width == baseWidth && height == baseHeight && depth == baseDepth) return YES;
+        width = MAX(width >> 1, 1);
+        height = MAX(height >> 1, 1);
+        depth = MAX(depth >> 1, 1);
+    }
+    return NO;
+}
+
+static void (*sp_bc_copy_full_orig)(id, SEL, id, id);
+static void sp_bc_copy_full(id self, SEL cmd, id src, id dst) {
+    // Metal chooses the starting mip from the physical dimensions of both textures.
+    BOOL physical = sp_bc_copying_physical_mips;
+    if (!physical && (sp_bc_no_retained_mips(src) || sp_bc_no_retained_mips(dst) ||
+        ((sp_bc_texture_drop(src) || sp_bc_texture_drop(dst)) &&
+         !sp_bc_has_base_size(src, dst) && !sp_bc_has_base_size(dst, src)))) {
+        SP_LOG_ONCE("bc: skipped a whole texture blit with no matching retained mip");
+        return;
+    }
+    sp_bc_copying_physical_mips = YES;
+    @try {
+        sp_bc_copy_full_orig(self, cmd, src, dst);
+    } @finally {
+        sp_bc_copying_physical_mips = physical;
+    }
 }
 
 // Each blit encoder knows its command buffer, and each command buffer its pending decodes.
@@ -324,6 +507,9 @@ static void sp_bc_hook(Class cls, const char *sel, IMP fn, IMP *orig) {
 // a blit encoder's.
 static void sp_bc_install(id<MTLDevice> dev) {
     if (dev.supportsBCTextureCompression) return;
+    bool (*foreverProfileActive)(void) = dlsym(RTLD_DEFAULT, "sp_forever_memory_profile_active");
+    if (foreverProfileActive && foreverProfileActive()) sp_bc_trim_top_mip = YES;
+    if (sp_bc_trim_top_mip) sp_stub_log("bc: Forever memory profile drops the top mip of large BC textures");
     Class dc = object_getClass(dev);
     SP_BC_HOOK(dc, "newTextureWithDescriptor:", sp_bc_dev_new);
     SP_BC_HOOK(dc, "heapTextureSizeAndAlignWithDescriptor:", sp_bc_dev_size);
@@ -362,6 +548,13 @@ static void sp_bc_install(id<MTLDevice> dev) {
                     "destinationBytesPerRow:destinationBytesPerImage:", sp_bc_read);
     SP_BC_HOOK(bec, "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:"
                     "destinationBytesPerRow:destinationBytesPerImage:options:", sp_bc_read_opt);
+    if (sp_bc_trim_top_mip) {
+        SP_BC_HOOK(bec, "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:"
+                        "destinationSlice:destinationLevel:destinationOrigin:", sp_bc_copy_region);
+        SP_BC_HOOK(bec, "copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:"
+                        "sliceCount:levelCount:", sp_bc_copy_range);
+        SP_BC_HOOK(bec, "copyFromTexture:toTexture:", sp_bc_copy_full);
+    }
     [cb commit];
     sp_stub_log([NSString stringWithFormat:@"bc: %@ has no BC textures: they're stored uncompressed and decoded on the CPU",
                  dev.name].UTF8String);
